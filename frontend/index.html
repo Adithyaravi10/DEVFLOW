@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="description" content="DevFlow · Build. Test. Deploy. Monitor." />
+    <title>DevFlow · Build. Test. Deploy. Monitor.</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      html, body { margin: 0; background: #ffffff; }
+      .boot {
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        background: #ffffff;
+        font-family: "Space Grotesk", "Inter", system-ui, sans-serif;
+        color: #231917;
+      }
+      .boot-name { margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -0.04em; }
+      .boot-name span { color: #735CFF; }
+      .boot-tag {
+        font-family: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+        font-size: 10px;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: #8b7f7a;
+      }
+      .boot-bar { width: 132px; height: 2px; margin-top: 10px; background: #ece7e3; overflow: hidden; }
+      .boot-bar i { display: block; width: 40%; height: 100%; background: #735CFF; animation: boot-slide 1.1s ease-in-out infinite; }
+      @keyframes boot-slide { 0% { transform: translateX(-110%); } 100% { transform: translateX(360%); } }
+    </style>
+  </head>
+  <body>
+    <div id="root">
+      <div class="boot" role="status" aria-label="Loading DevFlow">
+        <svg width="46" height="46" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <rect width="40" height="40" rx="11" fill="#231917" />
+          <path d="M10.5 14H14.5C18 14 20 16.2 20 19.6C20 23 22 26 25.5 26H29.5" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" />
+          <circle cx="10.5" cy="14" r="3.1" fill="#9BFFCD" />
+          <rect x="16.8" y="16.8" width="6.4" height="6.4" rx="1.8" transform="rotate(45 20 20)" fill="#735CFF" />
+          <circle cx="29.5" cy="26" r="3.1" fill="#ffffff" />
+        </svg>
+        <p class="boot-name">Dev<span>Flow</span></p>
+        <span class="boot-tag">Build. Test. Deploy. Monitor.</span>
+        <div class="boot-bar"><i></i></div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

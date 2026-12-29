@@ -1,0 +1,272 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Space Grotesk", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
+
+  /* Editorial palette: warm ink on white, violet accent, mint highlight */
+  --color-ink: #231917;
+  --color-ink-soft: #564b47;
+  --color-muted: #8b7f7a;
+
+  --color-paper: #ffffff;
+  --color-paper-warm: #f7f6f4;
+  --color-line: #e7e1dc;
+
+  /* Warm neutral scale (keeps the utility names used across the app) */
+  --color-lav-50: #f8f6f4;
+  --color-lav-100: #f2efec;
+  --color-lav-200: #e9e4df;
+  --color-lav-300: #d7d0ca;
+  --color-lav-400: #b3a7a1;
+  --color-lav-500: #8b7f7a;
+
+  /* Electric violet accent */
+  --color-brand-500: #735cff;
+  --color-brand-600: #5a43e8;
+  --color-brand-700: #4330c4;
+
+  /* Supporting accents */
+  --color-mint: #9bffcd;
+  --color-mint-soft: #e7fff4;
+  --color-mint-ink: #0c6a47;
+  --color-rose: #a68784;
+  --color-coral: #e8896b;
+
+  --color-gold: #a68784;
+  --color-ok: #12805c;
+  --color-bad: #c4453c;
+  --color-warn: #b06a1f;
+
+  --radius-card: 16px;
+
+  --shadow-soft: 0 1px 2px rgba(35, 25, 23, 0.05);
+  --shadow-float: 0 20px 44px -24px rgba(35, 25, 23, 0.45);
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    margin: 0;
+    font-family: var(--font-sans);
+    color: var(--color-ink);
+    background-color: #ffffff;
+    background-image: none;
+    min-height: 100vh;
+  }
+  button {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+  ::selection {
+    background: #9bffcd;
+    color: #231917;
+  }
+}
+
+@layer components {
+  .font-display {
+    font-family: var(--font-display);
+    letter-spacing: -0.03em;
+  }
+
+  .overline-label {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 500;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    line-height: 1.4;
+  }
+
+  .card {
+    background: #ffffff;
+    border-radius: 16px;
+    border: 1px solid var(--color-line);
+    box-shadow: 0 1px 2px rgba(35, 25, 23, 0.04);
+    min-width: 0;
+  }
+
+  .hero-card {
+    position: relative;
+    overflow: hidden;
+    border-radius: 20px;
+    min-width: 0;
+    color: var(--color-ink);
+    background: var(--color-paper-warm);
+    border: 1px solid #ebe5e0;
+  }
+
+  .hero-dark {
+    position: relative;
+    overflow: hidden;
+    border-radius: 20px;
+    min-width: 0;
+    color: #ffffff;
+    background: var(--color-ink);
+    border: 1px solid var(--color-ink);
+  }
+
+  .hero-mint {
+    position: relative;
+    overflow: hidden;
+    border-radius: 20px;
+    color: var(--color-ink);
+    background: var(--color-mint);
+  }
+
+  .hero-ring {
+    position: absolute;
+    border-radius: 9999px;
+    border: 1px solid rgba(115, 92, 255, 0.16);
+    pointer-events: none;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    font-family: var(--font-mono);
+    font-weight: 500;
+    font-size: 0.74rem;
+    letter-spacing: 0.02em;
+    line-height: 1;
+    padding: 0.82rem 1.15rem;
+    transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+    white-space: nowrap;
+  }
+  .btn:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+  .btn:disabled {
+    opacity: 0.45;
+  }
+  .btn-dark {
+    background: var(--color-ink);
+    color: #ffffff;
+  }
+  .btn-dark:hover:not(:disabled) {
+    background: var(--color-brand-500);
+  }
+  .btn-primary {
+    background: var(--color-brand-500);
+    color: #ffffff;
+  }
+  .btn-primary:hover:not(:disabled) {
+    background: var(--color-brand-600);
+  }
+  .btn-soft {
+    background: var(--color-paper-warm);
+    color: var(--color-ink);
+    border-color: var(--color-line);
+  }
+  .btn-soft:hover:not(:disabled) {
+    background: #efeae6;
+  }
+  .btn-outline {
+    background: #ffffff;
+    color: var(--color-ink);
+    border-color: var(--color-ink);
+  }
+  .btn-outline:hover:not(:disabled) {
+    background: var(--color-ink);
+    color: #ffffff;
+  }
+  .btn-ghost {
+    color: var(--color-ink-soft);
+    background: transparent;
+    padding: 0.55rem 0.85rem;
+  }
+  .btn-ghost:hover:not(:disabled) {
+    background: var(--color-lav-100);
+    color: var(--color-ink);
+  }
+  .btn-mint {
+    background: var(--color-mint);
+    color: var(--color-ink);
+  }
+  .btn-mint:hover:not(:disabled) {
+    background: #86f2bd;
+  }
+  .btn-sm {
+    padding: 0.55rem 0.85rem;
+    font-size: 0.66rem;
+  }
+  .btn-lg {
+    padding: 1rem 1.5rem;
+    font-size: 0.78rem;
+  }
+
+  .input {
+    width: 100%;
+    border-radius: 8px;
+    background: #ffffff;
+    border: 1px solid #d9d2cc;
+    padding: 0.72rem 0.9rem;
+    font-size: 0.85rem;
+    color: var(--color-ink);
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .input::placeholder {
+    color: #a79c96;
+  }
+  .input:focus {
+    border-color: var(--color-brand-500);
+    box-shadow: 0 0 0 3px rgba(115, 92, 255, 0.16);
+  }
+  select.input {
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23564b47' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.85rem center;
+    padding-right: 2.3rem;
+  }
+
+  .code-block {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    line-height: 1.6;
+    background: var(--color-ink);
+    color: #f1ece7;
+    border-radius: 10px;
+    padding: 1rem 1.1rem;
+    overflow-x: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 22rem;
+    overflow-y: auto;
+  }
+
+  .dotted-leader {
+    flex: 1;
+    border-bottom: 1.5px dotted var(--color-lav-300);
+    margin: 0 0.6rem;
+    transform: translateY(-4px);
+  }
+
+  .thin-scroll::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  .thin-scroll::-webkit-scrollbar-thumb {
+    background: var(--color-lav-300);
+    border-radius: 9999px;
+  }
+}
+
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+.animate-pulse-dot {
+  animation: pulse-dot 1.4s ease-in-out infinite;
+}

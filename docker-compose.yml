@@ -1,0 +1,32 @@
+# DevFlow local infrastructure.
+# The backend and frontend run with Node (npm run dev). This compose file provides
+# a PostgreSQL container for the DevFlow database.
+#
+# Note: the default backend/.env uses the bundled local PostgreSQL on 127.0.0.1:5432.
+# If you prefer this container, run "docker compose up -d" and change DATABASE_URL in
+# backend/.env to: postgres://devflow:devflow@127.0.0.1:5434/devflow
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: devflow-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: devflow
+      POSTGRES_PASSWORD: devflow
+      POSTGRES_DB: devflow
+    ports:
+      - "5434:5432"
+    volumes:
+      - devflow-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U devflow -d devflow"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    labels:
+      devflow.managed: "true"
+      devflow.role: "database"
+
+volumes:
+  devflow-pgdata:
+    name: devflow-pgdata

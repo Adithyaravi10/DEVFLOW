@@ -1,0 +1,241 @@
+# devflow-pipeline
+# ---------------------------------------------------------------------------
+# DevFlow CI/CD workflow — copy this file to .github/workflows/devflow-pipeline.yml
+# in your own repository.
+#
+# DevFlow finds this workflow by the "devflow-pipeline" marker on the first line
+# and triggers it with workflow_dispatch on the branch you select.
+#
+# Stages (job names are fixed so DevFlow can map them):
+#   checkout -> install -> build -> test -> artifact -> docker
+#
+# Docker Hub push needs two repository secrets:
+#   DOCKERHUB_USERNAME, DOCKERHUB_TOKEN
+# Without them the image is built but not pushed.
+# ---------------------------------------------------------------------------
+name: DevFlow Pipeline
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: devflow-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  checkout:
+    name: checkout
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Show commit
+        run: |
+          echo "Repository: ${GITHUB_REPOSITORY}"
+          echo "Branch: ${GITHUB_REF_NAME}"
+          echo "Commit: ${GITHUB_SHA}"
+          git log -1 --stat
+
+  install:
+    name: install
+    needs: checkout
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          elif [ -f yarn.lock ]; then
+            corepack enable && yarn install --frozen-lockfile
+          else
+            npm install
+          fi
+
+  build:
+    name: build
+    needs: install
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ]; then npm ci; elif [ -f yarn.lock ]; then corepack enable && yarn install --frozen-lockfile; else npm install; fi
+      - name: Build application
+        run: |
+          if node -e "const p=require('./package.json'); process.exit(p.scripts && p.scripts.build ? 0 : 1)"; then
+            npm run build
+          else
+            echo "::notice::No build script in package.json — nothing to build."
+          fi
+
+  test:
+    name: test
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ]; then npm ci; elif [ -f yarn.lock ]; then corepack enable && yarn install --frozen-lockfile; else npm install; fi
+      - name: Run automated tests
+        run: |
+          if node -e "const p=require('./package.json'); process.exit(p.scripts && p.scripts.test ? 0 : 1)"; then
+            CI=true npm test
+          else
+            echo "::error::No test script found in package.json. Add a real test script — DevFlow blocks deployment when tests fail or are missing."
+            exit 1
+          fi
+
+  artifact:
+    name: artifact
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ]; then npm ci; elif [ -f yarn.lock ]; then corepack enable && yarn install --frozen-lockfile; else npm install; fi
+      - name: Build application
+        run: npm run build --if-present
+      - name: Collect build artifacts
+        run: |
+          mkdir -p devflow-artifacts
+          for dir in dist build out coverage; do
+            if [ -d "$dir" ]; then
+              cp -r "$dir" "devflow-artifacts/${dir}"
+              echo "collected ${dir}"
+            fi
+          done
+          {
+            echo "commit=${GITHUB_SHA}"
+            echo "branch=${GITHUB_REF_NAME}"
+            echo "run=${GITHUB_RUN_NUMBER}"
+            echo "generated_at=$(date -u +%FT%TZ)"
+          } > devflow-artifacts/manifest.txt
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-output
+          path: devflow-artifacts
+          if-no-files-found: warn
+          retention-days: 14
+
+  docker:
+    name: docker
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Prepare Dockerfile
+        id: dockerfile
+        run: |
+          if [ -f Dockerfile ]; then
+            echo "Using the Dockerfile in the repository."
+            echo "generated=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if node -e "const p=require('./package.json'); process.exit(p.scripts && p.scripts.start ? 0 : 1)" 2>/dev/null; then
+            printf '%s\n' \
+              'FROM node:20-alpine' \
+              'WORKDIR /app' \
+              'COPY package*.json ./' \
+              'RUN npm ci || npm install' \
+              'COPY . .' \
+              'ENV NODE_ENV=production' \
+              'EXPOSE 3000' \
+              'CMD ["npm", "start"]' > Dockerfile
+            echo "Generated a Node.js Dockerfile (port 3000)."
+          else
+            printf '%s\n' \
+              'FROM node:20-alpine AS build' \
+              'WORKDIR /app' \
+              'COPY package*.json ./' \
+              'RUN npm ci || npm install' \
+              'COPY . .' \
+              'RUN npm run build' \
+              'FROM nginx:alpine' \
+              'COPY --from=build /app/dist /usr/share/nginx/html' \
+              'COPY --from=build /app/build /usr/share/nginx/html' \
+              'EXPOSE 80' > Dockerfile
+            echo "Generated a static site (nginx) Dockerfile (port 80)."
+          fi
+          echo "generated=true" >> "$GITHUB_OUTPUT"
+      - name: Check Docker Hub secrets and image name
+        id: meta
+        run: |
+          REPO_SLUG=$(echo "${GITHUB_REPOSITORY#*/}" | tr '[:upper:]' '[:lower:]')
+          SHA=$(echo "${GITHUB_SHA}" | cut -c1-7)
+          SAFE_BRANCH=$(echo "${GITHUB_REF_NAME}" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9._-]/-/g' | cut -c1-40)
+          echo "tag=${SAFE_BRANCH}-${SHA}" >> "$GITHUB_OUTPUT"
+          if [ -n "${DOCKERHUB_USERNAME}" ] && [ -n "${DOCKERHUB_TOKEN}" ]; then
+            echo "push=true" >> "$GITHUB_OUTPUT"
+            echo "image=${DOCKERHUB_USERNAME}/devflow-${REPO_SLUG}" >> "$GITHUB_OUTPUT"
+            echo "registry=docker.io" >> "$GITHUB_OUTPUT"
+          else
+            echo "push=false" >> "$GITHUB_OUTPUT"
+            echo "image=devflow-local/devflow-${REPO_SLUG}" >> "$GITHUB_OUTPUT"
+            echo "registry=local" >> "$GITHUB_OUTPUT"
+            echo "::warning::DOCKERHUB_USERNAME / DOCKERHUB_TOKEN secrets are missing. The image is built but not pushed to Docker Hub."
+          fi
+      - uses: docker/setup-buildx-action@v3
+      - name: Log in to Docker Hub
+        if: steps.meta.outputs.push == 'true'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Build and push Docker image
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: ${{ steps.meta.outputs.push == 'true' }}
+          load: ${{ steps.meta.outputs.push != 'true' }}
+          tags: |
+            ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
+            ${{ steps.meta.outputs.image }}:latest
+      - name: Write image details for DevFlow
+        run: |
+          IMAGE="${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}"
+          SIZE=$(docker image inspect "$IMAGE" --format '{{.Size}}' 2>/dev/null || echo 0)
+          mkdir -p devflow-image-info
+          {
+            echo "image=${IMAGE}"
+            echo "registry=${{ steps.meta.outputs.registry }}"
+            echo "pushed=${{ steps.meta.outputs.push }}"
+            echo "digest=${{ steps.build.outputs.digest }}"
+            echo "image_id=${{ steps.build.outputs.imageid }}"
+            echo "size_bytes=${SIZE}"
+          } > devflow-image-info/image.txt
+      - name: Upload image details
+        uses: actions/upload-artifact@v4
+        with:
+          name: devflow-image-info
+          path: devflow-image-info/image.txt
+          retention-days: 14

@@ -1,0 +1,18 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+
+# local workspace created by the backend (cloned repos, compose files)
+backend/.workspace/
+
+# local PostgreSQL binaries and data for development
+.devdb/
+
+# temp / editor files
+.tmp_ref/
+*.log
+.DS_Store
+Thumbs.db
+coverage/
