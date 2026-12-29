@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { useApi } from '../hooks/useApi';
 import { useSocketEvent } from '../hooks/useSocket';
+import { useAuth } from '../auth/AuthContext';
 import { api, post } from '../services/api';
 import { Badge, Button, Card, EmptyState, ErrorBanner, IconTile, InfoNote, LoadingBlock, MetaRow, SectionHeader, StatusPill, StepsStatusIcon } from '../components/ui';
 import { firstLine, fmtBytes, fmtDate, fmtDuration, runStatus, shortSha, timeAgo, TONE_CLASSES } from '../lib/format';
@@ -95,6 +96,7 @@ function StageCard({ stage, index }) {
 
 export default function PipelineDetail() {
   const { id } = useParams();
+  const { admin } = useAuth();
   const { data, loading, error, reload, setData } = useApi(`/pipelines/${id}`);
   const [busy, setBusy] = useState(false);
   const [publishing, setPublishing] = useState(false);
@@ -281,24 +283,28 @@ export default function PipelineDetail() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="soft"
-            icon={rerunning ? Loader2 : RotateCcw}
-            onClick={rerun}
-            disabled={rerunning || busy || pipeline.status !== 'completed' || !pipeline.github_run_id}
-            title={
-              !pipeline.github_run_id
-                ? 'This run is not linked to GitHub Actions yet'
-                : pipeline.status !== 'completed'
-                  ? 'Wait for this workflow to finish before you rerun it'
-                  : 'Re-run all jobs of this workflow on GitHub Actions'
-            }
-          >
-            {rerunning ? 'Rerunning…' : 'Rerun Pipeline'}
-          </Button>
-          <Button variant="soft" icon={busy ? Loader2 : RefreshCw} onClick={sync} disabled={busy || rerunning}>
-            {busy ? 'Syncing…' : 'Sync now'}
-          </Button>
+          {admin ? (
+            <>
+              <Button
+                variant="soft"
+                icon={rerunning ? Loader2 : RotateCcw}
+                onClick={rerun}
+                disabled={rerunning || busy || pipeline.status !== 'completed' || !pipeline.github_run_id}
+                title={
+                  !pipeline.github_run_id
+                    ? 'This run is not linked to GitHub Actions yet'
+                    : pipeline.status !== 'completed'
+                      ? 'Wait for this workflow to finish before you rerun it'
+                      : 'Re-run all jobs of this workflow on GitHub Actions'
+                }
+              >
+                {rerunning ? 'Rerunning…' : 'Rerun Pipeline'}
+              </Button>
+              <Button variant="soft" icon={busy ? Loader2 : RefreshCw} onClick={sync} disabled={busy || rerunning}>
+                {busy ? 'Syncing…' : 'Sync now'}
+              </Button>
+            </>
+          ) : null}
           {pipeline.html_url ? (
             <a href={pipeline.html_url} target="_blank" rel="noreferrer">
               <Button variant="dark" icon={ExternalLink}>Open in GitHub</Button>
@@ -418,16 +424,18 @@ export default function PipelineDetail() {
                         {fmtBytes(a.size_bytes)} · {fmtDate(a.created_at)} · {a.expired ? 'Expired on GitHub' : 'Available'}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => downloadArtifact(a)}
-                      disabled={a.expired}
-                      className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white text-brand-600 transition hover:bg-lav-100 disabled:cursor-not-allowed disabled:opacity-40"
-                      title={a.expired ? 'This artifact expired on GitHub and cannot be downloaded' : 'Download artifact'}
-                      aria-label={`Download ${a.name}`}
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                    </button>
+                    {admin ? (
+                      <button
+                        type="button"
+                        onClick={() => downloadArtifact(a)}
+                        disabled={a.expired}
+                        className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white text-brand-600 transition hover:bg-lav-100 disabled:cursor-not-allowed disabled:opacity-40"
+                        title={a.expired ? 'This artifact expired on GitHub and cannot be downloaded' : 'Download artifact'}
+                        aria-label={`Download ${a.name}`}
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                      </button>
+                    ) : null}
                   </div>
                 ))}
               </div>
@@ -445,21 +453,23 @@ export default function PipelineDetail() {
               title="Docker images"
               subtitle={publishSubtitle}
               action={
-                <div className="flex items-center gap-3">
-                  {images.length ? (
-                    <Button
-                      variant="soft"
-                      size="sm"
-                      icon={publishBusy ? Loader2 : CloudUpload}
-                      onClick={publishImages}
-                      disabled={publishBusy}
-                      title={publishBusy ? 'A publish request is already running for this run' : 'Build, tag and push all images to Docker Hub'}
-                    >
-                      {publishBusy ? `Publishing… (${pushedCount}/${images.length} pushed)` : allPushed ? 'Publish again' : 'Publish to Docker Hub'}
-                    </Button>
-                  ) : null}
-                  <Link to="/images" className="font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-brand-600 hover:text-brand-700">All images</Link>
-                </div>
+                admin ? (
+                  <div className="flex items-center gap-3">
+                    {images.length ? (
+                      <Button
+                        variant="soft"
+                        size="sm"
+                        icon={publishBusy ? Loader2 : CloudUpload}
+                        onClick={publishImages}
+                        disabled={publishBusy}
+                        title={publishBusy ? 'A publish request is already running for this run' : 'Build, tag and push all images to Docker Hub'}
+                      >
+                        {publishBusy ? `Publishing… (${pushedCount}/${images.length} pushed)` : allPushed ? 'Publish again' : 'Publish to Docker Hub'}
+                      </Button>
+                    ) : null}
+                    <Link to="/images" className="font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-brand-600 hover:text-brand-700">All images</Link>
+                  </div>
+                ) : null
               }
             />
             {publishBusy ? (
@@ -489,20 +499,22 @@ export default function PipelineDetail() {
                       <p className="break-all font-mono">Tags: {Array.isArray(img.tags) && img.tags.length > 0 ? img.tags.join(', ') : '—'}</p>
                       <p className="break-all font-mono">Digest: {img.digest || '—'}</p>
                     </div>
-                    {img.deployable ? (
-                      <Link to={`/deployments?imageId=${img.id}`} className="mt-3 inline-block">
-                        <Button variant="dark" size="sm" icon={Rocket}>Deploy this image</Button>
-                      </Link>
-                    ) : (
-                      <div className="mt-3">
-                        <Button variant="dark" size="sm" icon={Rocket} disabled title="This image is not available to the deployment environment">
-                          Deploy this image
-                        </Button>
-                        <p className="mt-2 text-[11px] text-muted">
-                          Not available in the deployment environment. Publish to Docker Hub or build it locally to enable deployment.
-                        </p>
-                      </div>
-                    )}
+                    {admin ? (
+                      img.deployable ? (
+                        <Link to={`/deployments?imageId=${img.id}`} className="mt-3 inline-block">
+                          <Button variant="dark" size="sm" icon={Rocket}>Deploy this image</Button>
+                        </Link>
+                      ) : (
+                        <div className="mt-3">
+                          <Button variant="dark" size="sm" icon={Rocket} disabled title="This image is not available to the deployment environment">
+                            Deploy this image
+                          </Button>
+                          <p className="mt-2 text-[11px] text-muted">
+                            Not available in the deployment environment. Publish to Docker Hub or build it locally to enable deployment.
+                          </p>
+                        </div>
+                      )
+                    ) : null}
                   </div>
                 ))}
               </div>

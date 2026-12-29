@@ -1,6 +1,19 @@
 import axios from 'axios';
 
-export const api = axios.create({ baseURL: '/api', timeout: 180000 });
+const apiOrigin = String(import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+const baseURL = apiOrigin ? `${apiOrigin}/api` : '/api';
+
+export const api = axios.create({ baseURL, timeout: 180000, withCredentials: true });
+
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error?.response?.status === 401 && typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('devflow:unauthorized'));
+    }
+    return Promise.reject(error);
+  }
+);
 
 export function getErrorMessage(err) {
   if (err?.response?.data?.error?.message) {

@@ -2,6 +2,8 @@ const axios = require('axios');
 const { query } = require('../database/pool');
 const docker = require('./dockerService');
 const { emit } = require('./realtime');
+const { AppError } = require('../utils/errors');
+const { isHosted } = require('../utils/runtime');
 
 const HEALTH_TIMEOUT_MS = 6000;
 
@@ -10,6 +12,9 @@ const HEALTH_TIMEOUT_MS = 6000;
  * healthy = 2xx/3xx response, unhealthy = other HTTP status or timeout, unavailable = connection failed.
  */
 async function checkDeployment(deployment) {
+  if (isHosted()) {
+    throw new AppError(503, 'Health checks for local deployments are not available in hosted mode.');
+  }
   if (!deployment || !deployment.url) return null;
   const started = Date.now();
   let status = 'unavailable';
@@ -46,6 +51,7 @@ async function checkDeployment(deployment) {
 }
 
 async function checkAllActiveDeployments() {
+  if (isHosted()) return 0;
   const { rows } = await query(`SELECT * FROM deployments WHERE status = 'running' AND url IS NOT NULL`);
   for (const dep of rows) {
     try {

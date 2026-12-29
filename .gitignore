@@ -16,3 +16,6 @@ backend/.workspace/
 .DS_Store
 Thumbs.db
 coverage/
+.vercel/
+
+/show-ui/

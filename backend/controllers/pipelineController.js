@@ -36,11 +36,47 @@ async function list(req, res) {
      ORDER BY pr.created_at DESC LIMIT $${params.length}`,
     params
   );
-  res.json({ pipelines: rows });
+  const pipelines = req.isAdmin
+    ? rows
+    : rows.map((run) => {
+        const { failure_reason, logs_fetched, ...rest } = run;
+        return rest;
+      });
+  res.json({ pipelines });
+}
+
+function publicPipeline(pipeline) {
+  if (!pipeline) return pipeline;
+  const { failure_reason, logs_fetched, notifications, stages, artifacts, images, ...rest } = pipeline;
+  return {
+    ...rest,
+    stages: (stages || []).map((stage) => {
+      const { log_excerpt, steps, ...stageRest } = stage;
+      return {
+        ...stageRest,
+        log_excerpt: null,
+        steps: (steps || []).map((s) => ({
+          number: s.number,
+          name: s.name,
+          status: s.status,
+          conclusion: s.conclusion,
+          startedAt: s.startedAt,
+          completedAt: s.completedAt,
+        })),
+      };
+    }),
+    artifacts: [],
+    images: (images || []).map((img) => {
+      const { logs, ...imgRest } = img;
+      return imgRest;
+    }),
+    notifications: [],
+  };
 }
 
 async function get(req, res) {
-  res.json({ pipeline: await pipelineService.getRunWithDetails(Number(res.locals.params.id)) });
+  const pipeline = await pipelineService.getRunWithDetails(Number(res.locals.params.id));
+  res.json({ pipeline: req.isAdmin ? pipeline : publicPipeline(pipeline) });
 }
 
 async function sync(req, res) {

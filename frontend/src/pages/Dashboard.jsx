@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { useApi } from '../hooks/useApi';
 import { useLiveReload } from '../hooks/useSocket';
+import { useAuth } from '../auth/AuthContext';
 import { post } from '../services/api';
 import { Button, Card, EmptyState, ErrorBanner, IconTile, SectionHeader, Spinner, StatusPill, ViewAllLink } from '../components/ui';
 import { DockerNotice } from '../components/DockerNotice';
@@ -134,6 +135,7 @@ function StatCard({ icon, tone = 'lav', value, label, sub }) {
 
 export default function Dashboard() {
   const navigate = useNavigate();
+  const { admin } = useAuth();
   const [runOpen, setRunOpen] = useState(false);
   const { data, loading, error, reload } = useApi('/dashboard');
   const { data: repoData } = useApi('/repositories');
@@ -179,15 +181,21 @@ export default function Dashboard() {
           <p className="mt-3 text-sm leading-relaxed text-ink-soft">Every repository, pipeline and deployment in one calm place.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
-            <Button variant="outline" icon={Play} onClick={() => setRunOpen((v) => !v)}>
-              Run Pipeline
-            </Button>
-            {runOpen ? <QuickRun repos={repoData?.repositories} onClose={() => setRunOpen(false)} /> : null}
-          </div>
-          <Link to="/repositories/connect">
-            <Button variant="dark" icon={Plus}>Connect Repository</Button>
-          </Link>
+          {admin ? (
+            <>
+              <div className="relative">
+                <Button variant="outline" icon={Play} onClick={() => setRunOpen((v) => !v)}>
+                  Run Pipeline
+                </Button>
+                {runOpen ? <QuickRun repos={repoData?.repositories} onClose={() => setRunOpen(false)} /> : null}
+              </div>
+              <Link to="/repositories/connect">
+                <Button variant="dark" icon={Plus}>Connect Repository</Button>
+              </Link>
+            </>
+          ) : (
+            <Link to="/login" className="btn btn-outline btn-sm">Admin login</Link>
+          )}
         </div>
       </div>
 
@@ -264,10 +272,10 @@ export default function Dashboard() {
         <div className="flex flex-col gap-4">
           <div className="grid grid-cols-3 gap-3">
             {[
-              { to: '/repositories/connect', icon: FolderGit2, label: 'Connect repo', hint: 'GitHub URL' },
+              admin ? { to: '/repositories/connect', icon: FolderGit2, label: 'Connect repo', hint: 'GitHub URL' } : null,
               { to: '/pipelines', icon: GitBranch, label: 'Pipelines', hint: 'Run & watch' },
               { to: '/monitoring', icon: Activity, label: 'Monitor', hint: 'Health checks' },
-            ].map((a) => (
+            ].filter(Boolean).map((a) => (
               <Link key={a.to} to={a.to} className="card group flex flex-col gap-3 p-4 transition hover:-translate-y-0.5 hover:border-ink/25">
                 <IconTile icon={a.icon} tone="lav" size="md" className="transition-colors group-hover:border-ink group-hover:bg-ink group-hover:text-mint" />
                 <span className="leading-tight">
@@ -435,7 +443,7 @@ export default function Dashboard() {
               icon={FolderGit2}
               title="No repositories connected"
               text="Paste a GitHub repository URL to inspect it and start shipping."
-              action={<Link to="/repositories/connect"><Button variant="dark" size="sm" icon={Plus}>Connect Repository</Button></Link>}
+              action={admin ? <Link to="/repositories/connect"><Button variant="dark" size="sm" icon={Plus}>Connect Repository</Button></Link> : null}
             />
           )}
         </Card>

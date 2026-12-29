@@ -12,6 +12,10 @@ import Deployments from './pages/Deployments';
 import Monitoring from './pages/Monitoring';
 import Logs from './pages/Logs';
 import Settings from './pages/Settings';
+import Assistant from './pages/Assistant';
+import Integrations from './pages/Integrations';
+import Login from './pages/Login';
+import { AdminRoute } from './components/AdminRoute';
 import { Button, EmptyState } from './components/ui';
 import { Compass } from 'lucide-react';
 
@@ -39,16 +43,19 @@ export default function App() {
       <Route element={<AppLayout />}>
         <Route path="/" element={<Dashboard />} />
         <Route path="/repositories" element={<Repositories />} />
-        <Route path="/repositories/connect" element={<ConnectRepository />} />
         <Route path="/repositories/:id" element={<RepositoryDetail />} />
         <Route path="/pipelines" element={<Pipelines />} />
         <Route path="/pipelines/:id" element={<PipelineDetail />} />
-        <Route path="/images" element={<Images />} />
-        <Route path="/containers" element={<Containers />} />
-        <Route path="/deployments" element={<Deployments />} />
         <Route path="/monitoring" element={<Monitoring />} />
-        <Route path="/logs" element={<Logs />} />
-        <Route path="/settings" element={<Settings />} />
+        <Route path="/login" element={<Login />} />
+        <Route path="/repositories/connect" element={<AdminRoute><ConnectRepository /></AdminRoute>} />
+        <Route path="/images" element={<AdminRoute><Images /></AdminRoute>} />
+        <Route path="/containers" element={<AdminRoute><Containers /></AdminRoute>} />
+        <Route path="/deployments" element={<AdminRoute><Deployments /></AdminRoute>} />
+        <Route path="/logs" element={<AdminRoute><Logs /></AdminRoute>} />
+        <Route path="/settings" element={<AdminRoute><Settings /></AdminRoute>} />
+        <Route path="/assistant" element={<AdminRoute><Assistant /></AdminRoute>} />
+        <Route path="/integrations" element={<AdminRoute><Integrations /></AdminRoute>} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

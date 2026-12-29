@@ -6,7 +6,15 @@ const SETTING_KEYS = {
   GITHUB_LOGIN: 'github_login',
   DOCKERHUB_USERNAME: 'dockerhub_username',
   DOCKERHUB_TOKEN: 'dockerhub_token',
+  GROQ_API_KEY: 'groq_api_key',
+  GROQ_MODEL: 'groq_model',
+  UPTIMEROBOT_API_KEY: 'uptimerobot_api_key',
+  SONARQUBE_URL: 'sonarqube_url',
+  SONARQUBE_TOKEN: 'sonarqube_token',
 };
+
+// A currently supported Groq chat model. It can be changed with GROQ_MODEL or on the Settings page.
+const DEFAULT_GROQ_MODEL = 'llama-3.3-70b-versatile';
 
 async function getSetting(key) {
   const { rows } = await query('SELECT value FROM app_settings WHERE key = $1', [key]);
@@ -23,6 +31,20 @@ async function setSetting(key, value) {
      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
     [key, value]
   );
+}
+
+/** Read an encrypted secret from the database, then fall back to the environment variable. */
+async function readSecret(key, envValue) {
+  const stored = await getSetting(key);
+  if (stored) {
+    try {
+      return { value: decryptSecret(stored), source: 'settings' };
+    } catch {
+      // Fall through to the environment value when the stored value cannot be decrypted.
+    }
+  }
+  if (envValue) return { value: envValue, source: 'env' };
+  return { value: null, source: 'none' };
 }
 
 async function saveGithubToken(token, login) {
@@ -63,10 +85,79 @@ async function getDockerhubCredentials() {
   return { username, token };
 }
 
+// --- Groq ---
+
+/**
+ * Save Groq settings. `apiKey: undefined` keeps the current key, `apiKey: null` deletes it.
+ * `model: undefined` keeps the current model, `model: null` deletes it.
+ */
+async function saveGroqConfig({ apiKey, model } = {}) {
+  if (apiKey !== undefined) {
+    await setSetting(SETTING_KEYS.GROQ_API_KEY, apiKey ? encryptSecret(apiKey) : null);
+  }
+  if (model !== undefined) {
+    await setSetting(SETTING_KEYS.GROQ_MODEL, model || null);
+  }
+}
+
+async function getGroqConfig() {
+  const key = await readSecret(SETTING_KEYS.GROQ_API_KEY, process.env.GROQ_API_KEY);
+  const storedModel = await getSetting(SETTING_KEYS.GROQ_MODEL);
+  const model = storedModel || process.env.GROQ_MODEL || DEFAULT_GROQ_MODEL;
+  return { apiKey: key.value, model, source: key.source, defaultModel: DEFAULT_GROQ_MODEL };
+}
+
+async function removeGroqConfig() {
+  await setSetting(SETTING_KEYS.GROQ_API_KEY, null);
+  await setSetting(SETTING_KEYS.GROQ_MODEL, null);
+}
+
+// --- UptimeRobot ---
+
+async function saveUptimeRobotKey(apiKey) {
+  await setSetting(SETTING_KEYS.UPTIMEROBOT_API_KEY, apiKey ? encryptSecret(apiKey) : null);
+}
+
+async function getUptimeRobotKey() {
+  const key = await readSecret(SETTING_KEYS.UPTIMEROBOT_API_KEY, process.env.UPTIMEROBOT_API_KEY);
+  return { apiKey: key.value, source: key.source };
+}
+
+async function removeUptimeRobotKey() {
+  await setSetting(SETTING_KEYS.UPTIMEROBOT_API_KEY, null);
+}
+
+// --- SonarQube ---
+
+/**
+ * Save SonarQube settings. `url` and `token` with `undefined` keep the current value;
+ * `null` or an empty string deletes it. The token is encrypted before storage.
+ */
+async function saveSonarQubeConfig({ url, token } = {}) {
+  if (url !== undefined) await setSetting(SETTING_KEYS.SONARQUBE_URL, url || null);
+  if (token !== undefined) await setSetting(SETTING_KEYS.SONARQUBE_TOKEN, token ? encryptSecret(token) : null);
+}
+
+async function getSonarQubeConfig() {
+  const storedUrl = await getSetting(SETTING_KEYS.SONARQUBE_URL);
+  const rawUrl = storedUrl || process.env.SONARQUBE_URL || null;
+  const url = rawUrl ? String(rawUrl).trim().replace(/\/+$/, '') : null;
+  const token = await readSecret(SETTING_KEYS.SONARQUBE_TOKEN, process.env.SONARQUBE_TOKEN);
+  return { url, token: token.value, source: token.source };
+}
+
+async function removeSonarQubeConfig() {
+  await setSetting(SETTING_KEYS.SONARQUBE_URL, null);
+  await setSetting(SETTING_KEYS.SONARQUBE_TOKEN, null);
+}
+
 async function getPublicSettings() {
   const { token: ghToken, source: ghSource } = await getGithubToken();
   const githubLogin = (await getSetting(SETTING_KEYS.GITHUB_LOGIN)) || null;
   const dockerhub = await getDockerhubCredentials();
+  const groq = await getGroqConfig();
+  const uptimerobot = await getUptimeRobotKey();
+  const sonarqube = await getSonarQubeConfig();
   return {
     github: {
       configured: Boolean(ghToken),
@@ -79,16 +170,44 @@ async function getPublicSettings() {
       username: dockerhub.username || null,
       tokenMasked: maskSecret(dockerhub.token),
     },
+    groq: {
+      configured: Boolean(groq.apiKey),
+      source: groq.source,
+      model: groq.model,
+      defaultModel: groq.defaultModel,
+      keyMasked: maskSecret(groq.apiKey),
+    },
+    uptimerobot: {
+      configured: Boolean(uptimerobot.apiKey),
+      source: uptimerobot.source,
+      keyMasked: maskSecret(uptimerobot.apiKey),
+    },
+    sonarqube: {
+      configured: Boolean(sonarqube.url && sonarqube.token),
+      source: sonarqube.source,
+      url: sonarqube.url || null,
+      tokenMasked: maskSecret(sonarqube.token),
+    },
   };
 }
 
 module.exports = {
   SETTING_KEYS,
+  DEFAULT_GROQ_MODEL,
   getSetting,
   setSetting,
   saveGithubToken,
   getGithubToken,
   saveDockerhubCredentials,
   getDockerhubCredentials,
+  saveGroqConfig,
+  getGroqConfig,
+  removeGroqConfig,
+  saveUptimeRobotKey,
+  getUptimeRobotKey,
+  removeUptimeRobotKey,
+  saveSonarQubeConfig,
+  getSonarQubeConfig,
+  removeSonarQubeConfig,
   getPublicSettings,
 };

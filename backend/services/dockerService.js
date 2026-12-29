@@ -3,6 +3,7 @@ const axios = require('axios');
 const { AppError, serviceUnavailable } = require('../utils/errors');
 const settingsService = require('./settingsService');
 const { isImageDeployable } = require('../utils/imageAccess');
+const { isHosted } = require('../utils/runtime');
 
 const DOCKER_BIN = process.env.DOCKER_BIN || 'docker';
 const MAX_BUFFER = 10 * 1024 * 1024;
@@ -11,6 +12,9 @@ const MANAGED_LABEL = 'devflow.managed=true';
 let availabilityCache = null; // { value, checkedAt }
 
 function runDocker(args, { timeout = 60000, input, cwd } = {}) {
+  if (isHosted()) {
+    return Promise.resolve({ ok: false, code: 1, stdout: '', stderr: 'Docker Engine is not available in hosted mode.', notFound: false });
+  }
   return new Promise((resolve) => {
     const child = execFile(
       DOCKER_BIN,
@@ -34,6 +38,14 @@ function runDocker(args, { timeout = 60000, input, cwd } = {}) {
 
 /** Check whether the Docker Engine is reachable. Cached for 10 seconds. */
 async function getDockerStatus({ force = false } = {}) {
+  if (isHosted()) {
+    return {
+      available: false,
+      hosted: true,
+      version: null,
+      reason: 'Docker Engine is not available in hosted mode. Docker features run only when DevFlow runs locally.',
+    };
+  }
   const now = Date.now();
   if (!force && availabilityCache && now - availabilityCache.checkedAt < 10000) return availabilityCache.value;
   const res = await runDocker(['version', '--format', '{{json .Server.Version}}'], { timeout: 8000 });
@@ -350,6 +362,9 @@ async function compose(projectName, composeFile, args, { timeout = 5 * 60 * 1000
  * Resolves with the full collected log text and the exit status.
  */
 function composeStream(projectName, composeFile, args, { onLog, timeout = 15 * 60 * 1000, cwd } = {}) {
+  if (isHosted()) {
+    return Promise.resolve({ ok: false, code: 1, logs: 'Docker Engine is not available in hosted mode.' });
+  }
   return new Promise((resolve) => {
     const child = spawn(DOCKER_BIN, ['compose', '-p', projectName, '-f', composeFile, ...args], {
       windowsHide: true,

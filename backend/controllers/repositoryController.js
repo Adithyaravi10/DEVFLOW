@@ -7,13 +7,44 @@ async function connect(req, res) {
   res.status(201).json({ repository });
 }
 
-async function list(_req, res) {
-  res.json({ repositories: await repositoryService.listRepositories() });
+async function list(req, res) {
+  const repositories = await repositoryService.listRepositories();
+  if (req.isAdmin) return res.json({ repositories });
+  const safe = repositories.map((r) => {
+    const { deploymentUrl, ...rest } = r;
+    return { ...rest, deploymentUrl: null };
+  });
+  return res.json({ repositories: safe });
+}
+
+function publicRepository(repo) {
+  if (!repo) return repo;
+  const safe = { ...repo };
+  delete safe.analysis;
+  safe.recentRuns = (repo.recentRuns || []).map((run) => {
+    const { failure_reason, logs_fetched, ...rest } = run;
+    return rest;
+  });
+  safe.deployments = (repo.deployments || []).map((d) => {
+    const { logs, error_message, env_encrypted, compose_config, ...rest } = d;
+    return { ...rest, url: null, image_ref: d.kind === 'project' ? null : d.image_ref };
+  });
+  safe.images = (repo.images || []).map((img) => {
+    const { logs, ...rest } = img;
+    return rest;
+  });
+  safe.artifacts = [];
+  if (safe.latestHealth) {
+    const { error, ...health } = safe.latestHealth;
+    safe.latestHealth = health;
+  }
+  return safe;
 }
 
 async function get(req, res) {
   const id = Number(res.locals.params.id);
-  res.json({ repository: await repositoryService.getRepository(id) });
+  const repository = await repositoryService.getRepository(id);
+  res.json({ repository: req.isAdmin ? repository : publicRepository(repository) });
 }
 
 async function branches(req, res) {

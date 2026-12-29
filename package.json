@@ -1,0 +1,13 @@
+{
+  "name": "devflow",
+  "version": "1.0.0",
+  "private": true,
+  "description": "DevFlow - GitHub, CI/CD, Docker and monitoring dashboard",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "npm --prefix frontend run build",
+    "test": "npm --prefix backend test"
+  }
+}

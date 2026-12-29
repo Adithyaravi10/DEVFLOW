@@ -3,14 +3,16 @@ import { Link, useNavigate } from 'react-router-dom';
 import { FolderGit2, GitBranch, Globe, Lock, Play, Plus, ArrowUpRight, Loader2, Container } from 'lucide-react';
 import { useApi } from '../hooks/useApi';
 import { useLiveReload } from '../hooks/useSocket';
+import { useAuth } from '../auth/AuthContext';
 import { post } from '../services/api';
 import { Badge, Button, Card, EmptyState, ErrorBanner, InfoNote, LoadingBlock, PageHead, StatusPill } from '../components/ui';
 import { fmtDate, initials, timeAgo } from '../lib/format';
 
 export default function Repositories() {
   const navigate = useNavigate();
+  const { admin } = useAuth();
   const { data, loading, error, reload } = useApi('/repositories');
-  const { data: settings } = useApi('/settings');
+  const { data: settings } = useApi('/settings', { enabled: admin });
   const [runBusy, setRunBusy] = useState(null);
   const [runError, setRunError] = useState(null);
   useLiveReload(['repository:update', 'pipeline:update'], reload);
@@ -37,13 +39,15 @@ export default function Repositories() {
         title="Repositories"
         subtitle="Your connected GitHub projects. Open one to analyze its structure, choose a branch and run the pipeline."
         actions={
-          <Link to="/repositories/connect">
-            <Button variant="dark" icon={Plus}>Connect Repository</Button>
-          </Link>
+          admin ? (
+            <Link to="/repositories/connect">
+              <Button variant="dark" icon={Plus}>Connect Repository</Button>
+            </Link>
+          ) : null
         }
       />
 
-      {!settings?.settings?.github?.configured ? (
+      {admin && !settings?.settings?.github?.configured ? (
         <InfoNote tone="warn" className="mb-5">
           No GitHub token is configured. Public repositories can be read, but private repositories and pipeline triggers need a token.{' '}
           <Link to="/settings" className="font-bold underline underline-offset-2">Add a token in Settings</Link>.
@@ -61,7 +65,7 @@ export default function Repositories() {
             icon={FolderGit2}
             title="No repositories connected yet"
             text="Paste a GitHub repository URL, for example https://github.com/username/student-management-system. DevFlow reads its branches, latest commit and project structure."
-            action={<Link to="/repositories/connect"><Button variant="dark" icon={Plus}>Connect your first repository</Button></Link>}
+            action={admin ? <Link to="/repositories/connect"><Button variant="dark" icon={Plus}>Connect your first repository</Button></Link> : null}
           />
         </Card>
       ) : (
@@ -124,15 +128,17 @@ export default function Repositories() {
                 <Link to={`/repositories/${repo.id}`} className="flex-1">
                   <Button variant="outline" className="w-full">Open project</Button>
                 </Link>
-                <Button
-                  variant="dark"
-                  icon={runBusy === repo.id ? Loader2 : Play}
-                  disabled={!repo.ciReady || runBusy !== null}
-                  title={repo.ciReady ? 'Run the DevFlow workflow on the selected branch' : 'Add the DevFlow workflow file to enable pipelines'}
-                  onClick={() => runPipeline(repo)}
-                >
-                  {runBusy === repo.id ? 'Starting…' : 'Run'}
-                </Button>
+                {admin ? (
+                  <Button
+                    variant="dark"
+                    icon={runBusy === repo.id ? Loader2 : Play}
+                    disabled={!repo.ciReady || runBusy !== null}
+                    title={repo.ciReady ? 'Run the DevFlow workflow on the selected branch' : 'Add the DevFlow workflow file to enable pipelines'}
+                    onClick={() => runPipeline(repo)}
+                  >
+                    {runBusy === repo.id ? 'Starting…' : 'Run'}
+                  </Button>
+                ) : null}
               </div>
             </Card>
           ))}

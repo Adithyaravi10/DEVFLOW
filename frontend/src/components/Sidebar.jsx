@@ -1,14 +1,18 @@
-import { NavLink, useNavigate } from 'react-router-dom';
-import { Plus, X } from 'lucide-react';
+import { NavLink, useNavigate, Link } from 'react-router-dom';
+import { LogIn, LogOut, Plus, X } from 'lucide-react';
 import { NAV_ITEMS } from '../lib/nav';
 import { cx } from '../lib/format';
 import { Logo } from './Logo';
+import { useAuth } from '../auth/AuthContext';
 
-const GROUPS = [
-  { label: 'Workspace', items: NAV_ITEMS.slice(0, 3) },
-  { label: 'Delivery', items: NAV_ITEMS.slice(3, 7) },
-  { label: 'System', items: NAV_ITEMS.slice(7) },
-];
+function groupsFor(admin) {
+  const items = NAV_ITEMS.filter((item) => !item.adminOnly || admin);
+  return [
+    { label: 'Workspace', items: items.slice(0, 3) },
+    { label: 'Delivery', items: items.slice(3, 7) },
+    { label: 'System', items: items.slice(7) },
+  ].filter((g) => g.items.length > 0);
+}
 
 export function NavList({ items = NAV_ITEMS, onNavigate }) {
   return (
@@ -41,6 +45,9 @@ export function NavList({ items = NAV_ITEMS, onNavigate }) {
 
 function SidebarBody({ onNavigate }) {
   const navigate = useNavigate();
+  const { admin, loading, localOpen, logout, hosted } = useAuth();
+  const groups = groupsFor(admin);
+
   return (
     <div className="flex h-full flex-col px-4 py-5">
       <div className="px-2">
@@ -51,7 +58,7 @@ function SidebarBody({ onNavigate }) {
 
       <div className="thin-scroll flex-1 overflow-y-auto pr-0.5">
         <div className="flex flex-col gap-6">
-          {GROUPS.map((group) => (
+          {groups.map((group) => (
             <div key={group.label}>
               <p className="overline-label mb-2 px-3 text-muted">{group.label}</p>
               <NavList items={group.items} onNavigate={onNavigate} />
@@ -60,28 +67,55 @@ function SidebarBody({ onNavigate }) {
         </div>
       </div>
 
-      <div className="relative mt-4 overflow-hidden rounded-2xl bg-ink p-4 text-white">
-        <span className="overline-label text-mint">Quick start</span>
-        <p className="font-display mt-2 text-[20px] font-medium leading-[1.1]">Ship your next commit.</p>
-        <p className="mt-1.5 text-[11px] leading-relaxed text-white/55">Paste a GitHub URL and run the pipeline.</p>
-        <button
-          type="button"
-          onClick={() => {
-            if (onNavigate) onNavigate();
-            navigate('/repositories/connect');
-          }}
-          className="btn btn-mint btn-sm mt-4 w-full"
-        >
-          <Plus className="h-3.5 w-3.5" /> Connect repository
-        </button>
-      </div>
+      {admin ? (
+        <div className="relative mt-4 overflow-hidden rounded-2xl bg-ink p-4 text-white">
+          <span className="overline-label text-mint">Quick start</span>
+          <p className="font-display mt-2 text-[20px] font-medium leading-[1.1]">Ship your next commit.</p>
+          <p className="mt-1.5 text-[11px] leading-relaxed text-white/55">Paste a GitHub URL and run the pipeline.</p>
+          <button
+            type="button"
+            onClick={() => {
+              if (onNavigate) onNavigate();
+              navigate('/repositories/connect');
+            }}
+            className="btn btn-mint btn-sm mt-4 w-full"
+          >
+            <Plus className="h-3.5 w-3.5" /> Connect repository
+          </button>
+        </div>
+      ) : (
+        <div className="mt-4 rounded-2xl border border-line bg-paper-warm p-4">
+          <p className="overline-label text-brand-600">Public view</p>
+          <p className="mt-1.5 text-xs leading-relaxed text-ink-soft">
+            You can explore the dashboard, repositories, pipelines and monitoring. Sign in for admin actions.
+          </p>
+          <Link to="/login" onClick={onNavigate} className="btn btn-outline btn-sm mt-3 w-full">
+            <LogIn className="h-3.5 w-3.5" /> Admin login
+          </Link>
+        </div>
+      )}
 
       <div className="mt-3 flex items-center gap-3 rounded-xl border border-line bg-paper-warm px-3 py-2.5">
-        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-ink font-mono text-[10px] font-medium text-mint">ME</span>
+        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-ink font-mono text-[10px] font-medium text-mint">
+          {admin ? 'AD' : 'ME'}
+        </span>
         <div className="min-w-0 flex-1 leading-tight">
-          <p className="truncate text-xs font-semibold text-ink">Personal workspace</p>
-          <p className="mt-0.5 font-mono text-[9px] uppercase tracking-[0.08em] text-muted">Local · private</p>
+          <p className="truncate text-xs font-semibold text-ink">{admin ? 'Administrator' : 'Personal workspace'}</p>
+          <p className="mt-0.5 font-mono text-[9px] uppercase tracking-[0.08em] text-muted">
+            {hosted ? 'Hosted · public read-only' : localOpen ? 'Local · private' : admin ? 'Admin session' : 'Signed out'}
+          </p>
         </div>
+        {admin && !localOpen && !loading ? (
+          <button
+            type="button"
+            onClick={() => logout()}
+            title="Sign out"
+            aria-label="Sign out"
+            className="grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-line bg-white text-ink-soft transition hover:bg-lav-100"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+          </button>
+        ) : null}
       </div>
     </div>
   );

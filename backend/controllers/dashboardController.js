@@ -103,4 +103,57 @@ async function getSummary() {
   };
 }
 
-module.exports = { getSummary };
+/** Public dashboard view: keep counts and basic project info, remove private logs and secrets. */
+async function getSummaryForViewer(isAdminViewer) {
+  const full = await getSummary();
+  if (isAdminViewer) return full;
+  const safePipelines = (full.recentPipelines || []).map((run) => ({
+    id: run.id,
+    repository_name: run.repository_name,
+    repository_full_name: run.repository_full_name,
+    run_number: run.run_number,
+    branch: run.branch,
+    commit_sha: run.commit_sha,
+    commit_message: run.commit_message,
+    event: run.event,
+    status: run.status,
+    conclusion: run.conclusion,
+    created_at: run.created_at,
+    completed_at: run.completed_at,
+    duration_ms: run.duration_ms,
+    run_attempt: run.run_attempt,
+  }));
+  const safeDeployments = (full.recentDeployments || []).map((d) => ({
+    id: d.id,
+    repository_full_name: d.repository_full_name,
+    version: d.version,
+    image_ref: d.kind === 'project' ? null : d.image_ref,
+    status: d.status,
+    health_status: d.health_status,
+    created_at: d.created_at,
+  }));
+  const safeRepos = (full.recentRepositories || []).map((r) => ({
+    id: r.id,
+    name: r.name,
+    full_name: r.full_name,
+    description: r.description,
+    language: r.language,
+    visibility: r.visibility,
+    selected_branch: r.selected_branch,
+    default_branch: r.default_branch,
+    ci_ready: r.ci_ready,
+    updated_at: r.updated_at,
+    deployment_status: r.deployment_status,
+    run_count: r.run_count,
+  }));
+  return {
+    ...full,
+    notifications: [],
+    unreadNotifications: 0,
+    recentPipelines: safePipelines,
+    recentDeployments: safeDeployments,
+    recentRepositories: safeRepos,
+  };
+}
+
+module.exports = { getSummary, getSummaryForViewer };

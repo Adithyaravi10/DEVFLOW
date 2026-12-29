@@ -1,4 +1,8 @@
 import { io } from 'socket.io-client';
 
-// Same origin: Vite proxies /socket.io to the backend in development.
-export const socket = io({ path: '/socket.io', autoConnect: true, transports: ['websocket', 'polling'] });
+// Local development keeps Socket.IO. Hosted production builds default to HTTP refresh.
+export const socketEnabled = import.meta.env.DEV || import.meta.env.VITE_ENABLE_SOCKET === 'true';
+
+export const socket = socketEnabled
+  ? io({ path: '/socket.io', autoConnect: true, transports: ['websocket', 'polling'] })
+  : null;

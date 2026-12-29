@@ -4,6 +4,7 @@ import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YA
 import { Activity, Cpu, ExternalLink, HeartPulse, Loader2, MemoryStick, RefreshCw, Stethoscope } from 'lucide-react';
 import { useApi } from '../hooks/useApi';
 import { useLiveReload } from '../hooks/useSocket';
+import { useAuth } from '../auth/AuthContext';
 import { post } from '../services/api';
 import { Badge, Button, Card, EmptyState, ErrorBanner, IconTile, LoadingBlock, MetaRow, PageHead, SectionHeader, StatusPill } from '../components/ui';
 import { DockerNotice } from '../components/DockerNotice';
@@ -61,6 +62,7 @@ function UsageBar({ label, value, percent, icon: Icon }) {
 }
 
 export default function Monitoring() {
+  const { admin } = useAuth();
   const { data, loading, error, reload } = useApi('/monitoring/overview');
   const [busy, setBusy] = useState(null);
   const [actionError, setActionError] = useState(null);
@@ -111,9 +113,11 @@ export default function Monitoring() {
         title="Application monitoring"
         subtitle="DevFlow sends real HTTP requests to each running deployment and reads live container usage from the Docker Engine."
         actions={
-          <Button variant="dark" icon={busy === 'all' ? Loader2 : RefreshCw} onClick={checkAll} disabled={busy !== null || apps.length === 0}>
-            {busy === 'all' ? 'Checking…' : 'Check now'}
-          </Button>
+          admin ? (
+            <Button variant="dark" icon={busy === 'all' ? Loader2 : RefreshCw} onClick={checkAll} disabled={busy !== null || apps.length === 0}>
+              {busy === 'all' ? 'Checking…' : 'Check now'}
+            </Button>
+          ) : null
         }
       />
 
@@ -144,7 +148,7 @@ export default function Monitoring() {
             icon={Stethoscope}
             title="Nothing to monitor yet"
             text="Health checks start when a deployment is running. Deploy an application from the Deployments page, then come back here."
-            action={<Link to="/deployments"><Button variant="soft">Go to deployments</Button></Link>}
+            action={admin ? <Link to="/deployments"><Button variant="soft">Go to deployments</Button></Link> : null}
           />
         </Card>
       ) : (
@@ -160,9 +164,11 @@ export default function Monitoring() {
                     <IconTile icon={HeartPulse} tone={app.health === 'healthy' ? 'ok' : app.health === 'unhealthy' || app.health === 'unavailable' ? 'bad' : 'lav'} />
                     <div className="min-w-0">
                       <p className="truncate text-sm font-bold text-ink">{app.repository}</p>
-                      <a href={app.url} target="_blank" rel="noreferrer" className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-brand-600 hover:text-brand-700">
-                        {app.url} <ExternalLink className="h-3 w-3" />
-                      </a>
+                      {app.url ? (
+                        <a href={app.url} target="_blank" rel="noreferrer" className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-brand-600 hover:text-brand-700">
+                          {app.url} <ExternalLink className="h-3 w-3" />
+                        </a>
+                      ) : null}
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -208,11 +214,13 @@ export default function Monitoring() {
                   )}
                 </div>
 
-                <div className="mt-4 flex justify-end">
-                  <Button variant="soft" size="sm" icon={busy === `dep-${app.deploymentId}` ? Loader2 : RefreshCw} onClick={() => checkOne(app)} disabled={busy !== null}>
-                    {busy === `dep-${app.deploymentId}` ? 'Checking…' : 'Check this app'}
-                  </Button>
-                </div>
+                {admin ? (
+                  <div className="mt-4 flex justify-end">
+                    <Button variant="soft" size="sm" icon={busy === `dep-${app.deploymentId}` ? Loader2 : RefreshCw} onClick={() => checkOne(app)} disabled={busy !== null}>
+                      {busy === `dep-${app.deploymentId}` ? 'Checking…' : 'Check this app'}
+                    </Button>
+                  </div>
+                ) : null}
               </Card>
             ))}
           </div>

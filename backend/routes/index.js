@@ -2,6 +2,9 @@ const express = require('express');
 const { z } = require('zod');
 const { validate } = require('../middleware/validate');
 const { asyncHandler } = require('../utils/errors');
+const { requireAdmin, allowAdminOrCron, isAuthConfigured, isLocalOpenMode } = require('../middleware/auth');
+const { isHosted } = require('../utils/runtime');
+const docker = require('../services/dockerService');
 
 const repositoryController = require('../controllers/repositoryController');
 const pipelineController = require('../controllers/pipelineController');
@@ -13,6 +16,9 @@ const logController = require('../controllers/logController');
 const dashboardController = require('../controllers/dashboardController');
 const settingsController = require('../controllers/settingsController');
 const notificationController = require('../controllers/notificationController');
+const integrationController = require('../controllers/integrationController');
+const groqController = require('../controllers/groqController');
+const authController = require('../controllers/authController');
 
 const router = express.Router();
 const h = asyncHandler;
@@ -29,24 +35,64 @@ const repositoryIdQuery = z.object({
   limit: z.coerce.number().int().min(1).max(200).optional(),
 });
 
-// --- Health ---
+// --- Auth (public endpoints) ---
+router.get('/auth/me', h(authController.me));
+router.post(
+  '/auth/login',
+  validate({ body: z.object({ password: z.string().min(1).max(500) }) }),
+  h(authController.login)
+);
+router.post('/auth/logout', h(authController.logout));
+
+// --- Health and public status ---
 router.get('/health', (req, res) => {
   res.json({ status: 'ok', service: 'devflow-backend', time: new Date().toISOString() });
 });
 
-// --- Dashboard ---
-router.get('/dashboard', h(async (_req, res) => res.json(await dashboardController.getSummary())));
+router.get(
+  '/public/status',
+  h(async (_req, res) => {
+    const dockerStatus = await docker.getDockerStatus();
+    res.json({
+      hosted: isHosted(),
+      authConfigured: isAuthConfigured(),
+      localOpen: isLocalOpenMode(),
+      socketEnabled: !isHosted(),
+      docker: {
+        available: Boolean(dockerStatus && dockerStatus.available),
+        hosted: Boolean(dockerStatus && dockerStatus.hosted),
+        version: dockerStatus && dockerStatus.version ? dockerStatus.version : null,
+        reason: dockerStatus && dockerStatus.reason ? dockerStatus.reason : null,
+      },
+    });
+  })
+);
 
-// --- Repositories ---
+// --- Public read-only data (sanitized inside controllers for non-admin visitors) ---
 router.get('/repositories/workflow-template', h(repositoryController.workflowTemplate));
+router.get('/dashboard', h(async (req, res) => res.json(await dashboardController.getSummaryForViewer(Boolean(req.isAdmin)))));
+router.get('/repositories', h(repositoryController.list));
+router.get('/repositories/:id', validate({ params: idParam }), h(repositoryController.get));
+router.get('/pipelines', validate({ query: repositoryIdQuery }), h(pipelineController.list));
+router.get('/pipelines/:id', validate({ params: idParam }), h(pipelineController.get));
+router.get('/monitoring/overview', validate({ query: z.object({ repositoryId: optionalInt }) }), h(monitoringController.overview));
+
+// --- Scheduled endpoints: admin session or CRON_SECRET header ---
+router.post('/pipelines/sync', allowAdminOrCron, h(pipelineController.syncAll));
+router.post('/monitoring/check', allowAdminOrCron, h(monitoringController.checkAll));
+
+// Everything below requires an authenticated admin (local open mode keeps the old local behavior).
+router.use(requireAdmin);
+
+// --- Dashboard/admin data ---
+router.get('/repositories/:id/branches', validate({ params: idParam }), h(repositoryController.branches));
+
+// --- Repositories (mutations and branch management) ---
 router.post(
   '/repositories',
   validate({ body: z.object({ url: z.string().trim().min(10).max(300) }) }),
   h(repositoryController.connect)
 );
-router.get('/repositories', h(repositoryController.list));
-router.get('/repositories/:id', validate({ params: idParam }), h(repositoryController.get));
-router.get('/repositories/:id/branches', validate({ params: idParam }), h(repositoryController.branches));
 router.put(
   '/repositories/:id/branch',
   validate({ params: idParam, body: z.object({ branch: z.string().trim().min(1).max(200) }) }),
@@ -61,7 +107,7 @@ router.post(
 );
 router.post('/repositories/:id/pipelines/import', validate({ params: idParam }), h(pipelineController.importFromGithub));
 
-// --- Multi-container project deployment (Docker Compose) ---
+// --- Multi-container project deployment (Docker Compose, local mode only) ---
 const envValues = z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string().max(10000));
 router.get(
   '/repositories/:id/project-plan',
@@ -99,10 +145,7 @@ router.post(
   h(deploymentController.deployProject)
 );
 
-// --- Pipelines ---
-router.post('/pipelines/sync', h(pipelineController.syncAll));
-router.get('/pipelines', validate({ query: repositoryIdQuery }), h(pipelineController.list));
-router.get('/pipelines/:id', validate({ params: idParam }), h(pipelineController.get));
+// --- Pipelines (admin mutations) ---
 router.post('/pipelines/:id/sync', validate({ params: idParam }), h(pipelineController.sync));
 router.post('/pipelines/:id/rerun', validate({ params: idParam }), h(pipelineController.rerun));
 router.post('/pipelines/:id/publish', validate({ params: idParam }), h(pipelineController.publish));
@@ -165,9 +208,7 @@ router.post('/deployments/:id/redeploy', validate({ params: idParam }), h(deploy
 router.post('/deployments/:id/rollback', validate({ params: idParam }), h(deploymentController.rollback));
 router.get('/deployments/:id/logs', validate({ params: idParam }), h(deploymentController.logs));
 
-// --- Monitoring ---
-router.get('/monitoring/overview', validate({ query: z.object({ repositoryId: optionalInt }) }), h(monitoringController.overview));
-router.post('/monitoring/check', h(monitoringController.checkAll));
+// --- Monitoring (checks) ---
 router.post('/monitoring/deployments/:id/check', validate({ params: idParam }), h(monitoringController.checkOne));
 
 // --- Logs ---
@@ -188,7 +229,7 @@ router.get(
   h(logController.list)
 );
 
-// --- Settings ---
+// --- Settings (admin only) ---
 router.get('/settings', h(settingsController.get));
 router.put(
   '/settings/github',
@@ -202,6 +243,157 @@ router.put(
   h(settingsController.updateDockerhub)
 );
 router.delete('/settings/dockerhub', h(settingsController.removeDockerhub));
+
+// --- Integration settings (secrets are validated, encrypted and stored on the backend) ---
+const groqModelSchema = z
+  .string()
+  .trim()
+  .max(120)
+  .regex(/^[A-Za-z0-9._:\/-]+$/, 'Invalid model name');
+router.put(
+  '/settings/groq',
+  validate({
+    body: z.object({
+      apiKey: z.string().trim().max(400).optional(),
+      model: groqModelSchema.optional(),
+    }),
+  }),
+  h(settingsController.updateGroq)
+);
+router.delete('/settings/groq', h(settingsController.removeGroq));
+router.put(
+  '/settings/uptimerobot',
+  validate({ body: z.object({ apiKey: z.string().trim().min(1).max(300) }) }),
+  h(settingsController.updateUptimeRobot)
+);
+router.delete('/settings/uptimerobot', h(settingsController.removeUptimeRobot));
+router.put(
+  '/settings/sonarqube',
+  validate({
+    body: z.object({
+      url: z.string().trim().max(300).optional(),
+      token: z.string().trim().max(400).optional(),
+    }),
+  }),
+  h(settingsController.updateSonarQube)
+);
+router.delete('/settings/sonarqube', h(settingsController.removeSonarQube));
+
+// --- Integrations ---
+const hubNameParam = z.object({ name: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/, 'Invalid Docker Hub repository name') });
+const hubTagParam = hubNameParam.extend({ tag: z.string().regex(/^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/, 'Invalid Docker Hub tag') });
+const sonarKeyParam = z.object({ key: z.string().regex(/^[A-Za-z0-9_.:\-]{1,200}$/, 'Invalid project key') });
+const pageQuery = z.object({
+  page: optionalInt,
+  pageSize: optionalInt,
+  limit: optionalInt,
+  offset: z.preprocess((v) => (v === '' || v === undefined ? undefined : v), z.coerce.number().int().min(0).optional()),
+  search: z.string().trim().max(100).optional(),
+});
+const sonarIssuesQuery = z.object({
+  page: optionalInt,
+  pageSize: optionalInt,
+  types: z.string().max(120).optional(),
+  resolved: z.preprocess((v) => (v === '' || v === undefined ? undefined : v === 'true' || v === '1'), z.boolean().optional()),
+});
+
+router.get('/integrations/status', h(integrationController.status));
+router.post('/integrations/groq/verify', h(integrationController.verifyGroq));
+router.post('/integrations/uptimerobot/verify', h(integrationController.verifyUptimeRobot));
+router.post('/integrations/sonarqube/verify', h(integrationController.verifySonarQube));
+router.post('/integrations/dockerhub/verify', h(integrationController.verifyDockerHub));
+
+const uptimeQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(50).optional(),
+  offset: z.coerce.number().int().min(0).optional(),
+  search: z.string().trim().max(100).optional(),
+});
+router.get(
+  '/integrations/uptimerobot/monitors',
+  validate({ query: uptimeQuery }),
+  h(integrationController.uptimeRobotMonitors)
+);
+router.get(
+  '/integrations/uptimerobot/monitors/:id',
+  validate({ params: idParam }),
+  h(integrationController.uptimeRobotMonitor)
+);
+
+router.get(
+  '/integrations/sonarqube/projects',
+  validate({ query: pageQuery }),
+  h(integrationController.sonarProjects)
+);
+router.get(
+  '/integrations/sonarqube/projects/:key/metrics',
+  validate({ params: sonarKeyParam }),
+  h(integrationController.sonarMetrics)
+);
+router.get(
+  '/integrations/sonarqube/projects/:key/issues',
+  validate({ params: sonarKeyParam, query: sonarIssuesQuery }),
+  h(integrationController.sonarIssues)
+);
+router.get(
+  '/integrations/sonarqube/projects/:key/quality-gate',
+  validate({ params: sonarKeyParam }),
+  h(integrationController.sonarQualityGate)
+);
+
+router.get(
+  '/integrations/dockerhub/repositories',
+  validate({ query: pageQuery }),
+  h(integrationController.dockerHubRepositories)
+);
+router.get(
+  '/integrations/dockerhub/repositories/:name',
+  validate({ params: hubNameParam }),
+  h(integrationController.dockerHubRepository)
+);
+router.get(
+  '/integrations/dockerhub/repositories/:name/tags',
+  validate({ params: hubNameParam, query: pageQuery }),
+  h(integrationController.dockerHubTags)
+);
+router.get(
+  '/integrations/dockerhub/repositories/:name/tags/:tag',
+  validate({ params: hubTagParam }),
+  h(integrationController.dockerHubTag)
+);
+
+// --- Groq AI ---
+router.post(
+  '/groq/chat',
+  validate({
+    body: z.object({
+      message: z.string().trim().min(1, 'Enter a message').max(4000),
+      history: z
+        .array(
+          z.object({
+            role: z.enum(['user', 'assistant']),
+            content: z.string().trim().min(1).max(4000),
+          })
+        )
+        .max(20)
+        .optional()
+        .default([]),
+      model: groqModelSchema.optional(),
+    }),
+  }),
+  h(groqController.chat)
+);
+router.post('/groq/analyze-pipeline/:id', validate({ params: idParam }), h(groqController.explainPipeline));
+router.post(
+  '/groq/analyze-logs',
+  validate({
+    body: z.object({
+      logs: z.string().trim().min(1, 'Provide log text').max(60000),
+      question: z.string().trim().max(1000).optional(),
+      source: z.string().trim().max(120).optional(),
+    }),
+  }),
+  h(groqController.analyzeLogs)
+);
 
 // --- Notifications ---
 router.get('/notifications', h(notificationController.list));

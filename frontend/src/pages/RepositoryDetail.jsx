@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useApi } from '../hooks/useApi';
 import { useLiveReload } from '../hooks/useSocket';
+import { useAuth } from '../auth/AuthContext';
 import { post, put, remove } from '../services/api';
 import {
   Badge,
@@ -63,6 +64,7 @@ function StructureList({ paths }) {
 export default function RepositoryDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { admin } = useAuth();
   const { data, loading, error, reload } = useApi(`/repositories/${id}`);
   const [busy, setBusy] = useState(null);
   const [actionError, setActionError] = useState(null);
@@ -177,9 +179,11 @@ export default function RepositoryDetail() {
             <a href={repo.htmlUrl} target="_blank" rel="noreferrer">
               <Button variant="outline" icon={ExternalLink}>Open on GitHub</Button>
             </a>
-            <Button variant="soft" icon={busy === 'analyze' ? Loader2 : RefreshCw} onClick={reanalyze} disabled={busy !== null}>
-              {busy === 'analyze' ? 'Analyzing…' : 'Re-analyze'}
-            </Button>
+            {admin ? (
+              <Button variant="soft" icon={busy === 'analyze' ? Loader2 : RefreshCw} onClick={reanalyze} disabled={busy !== null}>
+                {busy === 'analyze' ? 'Analyzing…' : 'Re-analyze'}
+              </Button>
+            ) : null}
           </>
         }
       />
@@ -205,8 +209,8 @@ export default function RepositoryDetail() {
                   <GitBranch className="h-4 w-4 shrink-0 text-ink" />
                   <select
                     value={selectedBranch}
-                    onChange={(e) => selectBranch(e.target.value)}
-                    disabled={busy !== null}
+                    onChange={(e) => (admin ? selectBranch(e.target.value) : null)}
+                    disabled={busy !== null || !admin}
                     className="w-full bg-transparent text-sm font-semibold text-ink outline-none"
                     aria-label="Select branch"
                   >
@@ -218,16 +222,18 @@ export default function RepositoryDetail() {
                   </select>
                   {busy === 'branch' ? <Loader2 className="h-4 w-4 animate-spin text-brand-500" /> : null}
                 </div>
-                <Button
-                  variant="dark"
-                  size="lg"
-                  icon={busy === 'run' ? Loader2 : Play}
-                  disabled={Boolean(runDisabledReason) || busy !== null}
-                  onClick={() => run(selectedBranch)}
-                  className="shrink-0"
-                >
-                  {busy === 'run' ? 'Dispatching…' : 'Run Pipeline'}
-                </Button>
+                {admin ? (
+                  <Button
+                    variant="dark"
+                    size="lg"
+                    icon={busy === 'run' ? Loader2 : Play}
+                    disabled={Boolean(runDisabledReason) || busy !== null}
+                    onClick={() => run(selectedBranch)}
+                    className="shrink-0"
+                  >
+                    {busy === 'run' ? 'Dispatching…' : 'Run Pipeline'}
+                  </Button>
+                ) : null}
               </div>
               {runDisabledReason ? (
                 <p className="mt-3 inline-flex items-center gap-1.5 rounded-md border border-line bg-white px-3 py-1.5 font-mono text-[10px] font-medium uppercase tracking-[0.06em] text-ink-soft">
@@ -357,7 +363,8 @@ export default function RepositoryDetail() {
                 <button
                   key={b.name}
                   type="button"
-                  onClick={() => selectBranch(b.name)}
+                  onClick={() => (admin ? selectBranch(b.name) : null)}
+                  disabled={!admin}
                   className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-mono text-[10px] font-medium transition ${
                     b.name === selectedBranch ? 'bg-ink text-mint' : 'border border-line bg-white text-ink-soft hover:border-ink hover:text-ink'
                   }`}
@@ -366,14 +373,16 @@ export default function RepositoryDetail() {
                 </button>
               ))}
             </div>
-            <button
-              type="button"
-              onClick={disconnect}
-              disabled={busy !== null}
-              className="mt-5 inline-flex items-center gap-1.5 text-[11px] font-bold text-rose-500 hover:text-rose-600 disabled:opacity-50"
-            >
-              <Trash2 className="h-3.5 w-3.5" /> {busy === 'disconnect' ? 'Disconnecting…' : 'Disconnect repository'}
-            </button>
+            {admin ? (
+              <button
+                type="button"
+                onClick={disconnect}
+                disabled={busy !== null}
+                className="mt-5 inline-flex items-center gap-1.5 text-[11px] font-bold text-rose-500 hover:text-rose-600 disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" /> {busy === 'disconnect' ? 'Disconnecting…' : 'Disconnect repository'}
+              </button>
+            ) : null}
           </Card>
 
           <Card>
@@ -381,7 +390,7 @@ export default function RepositoryDetail() {
               title="Pipeline history"
               subtitle={`${repo.recentRuns?.length || 0} recent run(s)`}
               action={
-                repo.workflowFile ? (
+                admin && repo.workflowFile ? (
                   <Button variant="soft" size="sm" icon={busy === 'import' ? Loader2 : Download} onClick={importHistory} disabled={busy !== null}>
                     {busy === 'import' ? 'Importing…' : 'Import from GitHub'}
                   </Button>
@@ -434,10 +443,12 @@ export default function RepositoryDetail() {
                 }
               />
             )}
-            <div className="mt-4 grid grid-cols-2 gap-2">
-              <Link to="/images"><Button variant="soft" size="sm" icon={Package} className="w-full">Images</Button></Link>
-              <Link to="/containers"><Button variant="soft" size="sm" icon={Boxes} className="w-full">Containers</Button></Link>
-            </div>
+            {admin ? (
+              <div className="mt-4 grid grid-cols-2 gap-2">
+                <Link to="/images"><Button variant="soft" size="sm" icon={Package} className="w-full">Images</Button></Link>
+                <Link to="/containers"><Button variant="soft" size="sm" icon={Boxes} className="w-full">Containers</Button></Link>
+              </div>
+            ) : null}
           </Card>
 
           <Card>

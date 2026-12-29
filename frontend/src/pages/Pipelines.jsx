@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ChevronRight, GitBranch, History, Loader2, RefreshCw } from 'lucide-react';
 import { useApi } from '../hooks/useApi';
 import { useLiveReload } from '../hooks/useSocket';
+import { useAuth } from '../auth/AuthContext';
 import { getErrorMessage, post } from '../services/api';
 import { Button, Card, EmptyState, ErrorBanner, IconTile, InfoNote, LoadingBlock, PageHead, StatusPill } from '../components/ui';
 import { firstLine, fmtDate, fmtDuration, runStatus, shortSha, timeAgo } from '../lib/format';
@@ -22,6 +23,7 @@ const CONCLUSION_FILTERS = [
 ];
 
 export default function Pipelines() {
+  const { admin } = useAuth();
   const [repositoryId, setRepositoryId] = useState('');
   const [status, setStatus] = useState('');
   const [conclusion, setConclusion] = useState('');
@@ -77,9 +79,11 @@ export default function Pipelines() {
         actions={
           <div className="flex items-center gap-2">
             <Button variant="soft" icon={RefreshCw} onClick={reload}>Refresh</Button>
-            <Button variant="dark" icon={syncing ? Loader2 : RefreshCw} onClick={syncNow} disabled={syncing}>
-              {syncing ? 'Syncing…' : 'Sync now'}
-            </Button>
+            {admin ? (
+              <Button variant="dark" icon={syncing ? Loader2 : RefreshCw} onClick={syncNow} disabled={syncing}>
+                {syncing ? 'Syncing…' : 'Sync now'}
+              </Button>
+            ) : null}
           </div>
         }
       />

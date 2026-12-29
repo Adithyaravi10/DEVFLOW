@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 const { AppError } = require('../utils/errors');
+const { isHosted } = require('../utils/runtime');
 const settingsService = require('./settingsService');
 
 const WORKSPACE_DIR = path.resolve(process.env.WORKSPACE_DIR || path.join(__dirname, '..', '.workspace'));
@@ -19,6 +20,9 @@ function git(args, { env = {}, timeout = 5 * 60 * 1000 } = {}) {
  * The GitHub token is passed through an environment variable, never through a URL or argument.
  */
 async function prepareWorkspace(repo, branch, { commitSha = null } = {}) {
+  if (isHosted()) {
+    throw new AppError(503, 'Repository checkout is not available in hosted mode. Run DevFlow locally for git and Docker features.');
+  }
   const dir = path.join(WORKSPACE_DIR, 'repos', `${repo.owner}-${repo.name}`.toLowerCase());
   fs.mkdirSync(path.dirname(dir), { recursive: true });
   const { token } = await settingsService.getGithubToken();

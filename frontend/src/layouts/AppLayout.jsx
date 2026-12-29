@@ -4,9 +4,11 @@ import { Sidebar, SidebarDrawer } from '../components/Sidebar';
 import { Topbar } from '../components/Topbar';
 import { NAV_ITEMS } from '../lib/nav';
 import { cx } from '../lib/format';
+import { useAuth } from '../auth/AuthContext';
 
 function MobileNav() {
-  const items = NAV_ITEMS.filter((i) => i.primary);
+  const { admin } = useAuth();
+  const items = NAV_ITEMS.filter((i) => i.primary && (!i.adminOnly || admin));
   return (
     <nav className="fixed bottom-3 left-1/2 z-40 flex w-[calc(100%-1.5rem)] max-w-[460px] -translate-x-1/2 items-center justify-between gap-1 rounded-xl border border-line bg-white/95 px-1.5 py-1.5 shadow-[0_18px_40px_-16px_rgba(35,25,23,0.4)] backdrop-blur-xl lg:hidden">
       {items.map((item) => (
