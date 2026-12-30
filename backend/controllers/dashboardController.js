@@ -1,8 +1,14 @@
 const { query } = require('../database/pool');
 const docker = require('../services/dockerService');
+const pipelineService = require('../services/pipelineService');
 
 /** All dashboard numbers are read from the database and the Docker Engine; nothing is hardcoded. */
 async function getSummary() {
+  try {
+    await pipelineService.refreshStaleActiveRuns({ limit: 5 });
+  } catch {
+    // Keep cached data if GitHub is temporarily unavailable.
+  }
   const dockerStatus = await docker.getDockerStatus();
   const [
     repoCount,

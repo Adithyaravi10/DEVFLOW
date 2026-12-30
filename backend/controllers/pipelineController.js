@@ -28,6 +28,14 @@ async function list(req, res) {
     where.push(`pr.conclusion = $${params.length}`);
   }
   params.push(Math.min(Number(limit) || 50, 200));
+
+  // On serverless hosting there is no background timer. Refresh active runs while the list is requested.
+  try {
+    await pipelineService.refreshStaleActiveRuns({ repositoryId: repositoryId ? Number(repositoryId) : null, limit: 5 });
+  } catch {
+    // Keep cached data if GitHub is temporarily unavailable.
+  }
+
   const { rows } = await query(
     `SELECT pr.*, r.full_name AS repository_full_name, r.name AS repository_name, r.owner AS repository_owner,
             (SELECT COUNT(*) FROM pipeline_stages ps WHERE ps.pipeline_run_id = pr.id)::int AS stage_count
@@ -75,7 +83,14 @@ function publicPipeline(pipeline) {
 }
 
 async function get(req, res) {
-  const pipeline = await pipelineService.getRunWithDetails(Number(res.locals.params.id));
+  const id = Number(res.locals.params.id);
+  // Poll GitHub while the run is active so serverless deployments update without a background job.
+  try {
+    await pipelineService.refreshRunIfActive(id);
+  } catch {
+    // Keep cached data if GitHub is temporarily unavailable.
+  }
+  const pipeline = await pipelineService.getRunWithDetails(id);
   res.json({ pipeline: req.isAdmin ? pipeline : publicPipeline(pipeline) });
 }
 

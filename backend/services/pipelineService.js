@@ -7,6 +7,7 @@ const { emit } = require('./realtime');
 const {
   STAGE_TEMPLATE,
   stageKeyForJob,
+  mapGithubRunStatus,
   deriveStages,
   computeRunTiming,
   parseImageInfo,
@@ -16,7 +17,20 @@ const {
 
 const IMAGE_INFO_ARTIFACT = 'devflow-image-info';
 const REPO_SYNC_INTERVAL_MS = Number(process.env.REPO_SYNC_INTERVAL_MS) || 30000;
+const ACTIVE_RUN_SYNC_MIN_INTERVAL_MS = Number(process.env.ACTIVE_RUN_SYNC_INTERVAL_MS) || 4000;
 let lastRepositoryScanAt = 0;
+const activeRefreshesInFlight = new Map();
+
+/** Pick the workflow_dispatch run that matches a DevFlow dispatch time. */
+function pickDispatchedRun(runs, dispatchedAtMs) {
+  if (!Number.isFinite(dispatchedAtMs)) return null;
+  const candidates = (runs || [])
+    .filter((r) => r && r.event === 'workflow_dispatch')
+    .map((run) => ({ run, t: new Date(run.created_at).getTime() }))
+    .filter(({ t }) => Number.isFinite(t) && t >= dispatchedAtMs - 60000 && t <= dispatchedAtMs + 30 * 60 * 1000)
+    .sort((a, b) => Math.abs(a.t - dispatchedAtMs) - Math.abs(b.t - dispatchedAtMs));
+  return candidates.length > 0 ? candidates[0].run : null;
+}
 
 function normalizeBranch(branch) {
   return String(branch || '').replace(/^refs\/heads\//, '') || null;
@@ -201,7 +215,7 @@ async function runPipeline(repositoryId, branch) {
   }
 
   const dispatchedAt = new Date();
-  await github.triggerWorkflowDispatch({
+  const dispatched = await github.triggerWorkflowDispatch({
     owner: repo.owner,
     repo: repo.name,
     workflowFile,
@@ -215,20 +229,27 @@ async function runPipeline(repositoryId, branch) {
   );
   let run = rows[0];
 
-  // The dispatch API returns 204 without a run id. Poll briefly to find the new run.
+  // Prefer the exact run id returned by GitHub. Otherwise poll briefly to find the new run.
+  if (dispatched && dispatched.workflowRunId) {
+    try {
+      const ghRun = await github.getWorkflowRun({ owner: repo.owner, repo: repo.name, runId: dispatched.workflowRunId });
+      if (ghRun) return await attachGithubRun(run, ghRun, repo);
+    } catch {
+      // Fall back to listing workflow runs below.
+    }
+  }
+
   for (let attempt = 0; attempt < 6; attempt += 1) {
     await new Promise((r) => setTimeout(r, 2500));
     try {
       const runs = await github.listWorkflowRuns({ owner: repo.owner, repo: repo.name, workflowFile, branch: ref, perPage: 10 });
-      const created = runs
-        .filter((r) => r.event === 'workflow_dispatch' && new Date(r.created_at).getTime() >= dispatchedAt.getTime() - 60000)
-        .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))[0];
+      const created = pickDispatchedRun(runs, dispatchedAt.getTime());
       if (created) {
         const synced = await attachGithubRun(run, created, repo);
         return synced;
       }
     } catch {
-      // Keep polling; the background sync will match the run later.
+      // Keep polling; on-demand sync will match the run later.
     }
   }
   return run;
@@ -592,13 +613,13 @@ async function reconcileDispatchedRuns() {
         branch: run.branch,
         perPage: 10,
       });
-      const since = new Date(run.dispatched_at || run.created_at).getTime() - 60000;
-      const match = runs
-        .filter((r) => r.event === 'workflow_dispatch' && new Date(r.created_at).getTime() >= since)
-        .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))[0];
+      const dispatchedAt = new Date(run.dispatched_at || run.created_at).getTime();
+      const match = pickDispatchedRun(runs, dispatchedAt);
       if (match) {
         const repoRow = await getRepositoryRow(run.repository_id);
         await attachGithubRun(run, match, repoRow);
+      } else {
+        await query('UPDATE pipeline_runs SET last_synced_at = now() WHERE id = $1', [run.id]);
       }
     } catch (err) {
       // Ignore per-run polling errors.
@@ -725,6 +746,72 @@ async function syncRepositoryRuns(repo, { perPage = 20, importLimit = 5, forceRu
     });
   }
   return summary;
+}
+
+/**
+ * On-demand refresh of one active run. Works in serverless mode because it runs inside
+ * the API request (for example GET /api/pipelines/:id) instead of a background timer.
+ */
+async function refreshRunIfActive(runId, { minIntervalMs = ACTIVE_RUN_SYNC_MIN_INTERVAL_MS, force = false } = {}) {
+  const key = Number(runId);
+  if (activeRefreshesInFlight.has(key)) return activeRefreshesInFlight.get(key);
+  const task = (async () => {
+    const { rows } = await query(
+      `SELECT pr.*, r.owner, r.name AS repo_name, r.full_name AS repo_full_name, r.workflow_file
+       FROM pipeline_runs pr JOIN repositories r ON r.id = pr.repository_id WHERE pr.id = $1`,
+      [key]
+    );
+    const run = rows[0];
+    if (!run || run.status === 'completed') return run || null;
+    if (!force && run.last_synced_at) {
+      const last = new Date(run.last_synced_at).getTime();
+      if (Number.isFinite(last) && Date.now() - last < minIntervalMs) return run;
+    }
+    if (!run.github_run_id) {
+      if (!run.workflow_file) return run;
+      const runs = await github.listWorkflowRuns({
+        owner: run.owner,
+        repo: run.repo_name,
+        workflowFile: run.workflow_file,
+        branch: run.branch,
+        perPage: 10,
+      });
+      const match = pickDispatchedRun(runs, new Date(run.dispatched_at || run.created_at).getTime());
+      if (!match) {
+        await query('UPDATE pipeline_runs SET last_synced_at = now() WHERE id = $1', [key]);
+        return run;
+      }
+      const repoRow = await getRepositoryRow(run.repository_id);
+      return attachGithubRun(run, match, repoRow);
+    }
+    return syncRun(run);
+  })();
+  activeRefreshesInFlight.set(key, task);
+  try {
+    return await task;
+  } finally {
+    activeRefreshesInFlight.delete(key);
+  }
+}
+
+/** Refresh recent active runs for one repository or for the whole dashboard. */
+async function refreshStaleActiveRuns({ repositoryId = null, limit = 5 } = {}) {
+  const params = [];
+  let repoClause = '';
+  if (repositoryId !== null && repositoryId !== undefined) {
+    params.push(Number(repositoryId));
+    repoClause = ` AND pr.repository_id = $${params.length}`;
+  }
+  params.push(Math.max(1, Number(limit) || 5));
+  const { rows } = await query(
+    `SELECT pr.id FROM pipeline_runs pr
+     WHERE pr.status <> 'completed' AND pr.updated_at > now() - interval '2 hours'${repoClause}
+     ORDER BY pr.updated_at DESC LIMIT $${params.length}`,
+    params
+  );
+  if (rows.length === 0) return 0;
+  const results = await Promise.allSettled(rows.map((row) => refreshRunIfActive(row.id)));
+  return results.filter((r) => r.status === 'fulfilled').length;
 }
 
 /** Background scan: recent workflow runs of every repository with a configured DevFlow workflow. */
@@ -962,10 +1049,14 @@ async function getRunWithDetails(runId) {
 module.exports = {
   STAGE_TEMPLATE,
   stageKeyForJob,
+  mapGithubRunStatus,
+  pickDispatchedRun,
   extractFailureExcerpt,
   runPipeline,
   syncRun,
   syncStages,
+  refreshRunIfActive,
+  refreshStaleActiveRuns,
   syncActiveRuns,
   syncRepositoryRuns,
   syncPipelineNow,

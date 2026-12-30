@@ -224,6 +224,7 @@ export default function PipelineDetail() {
   const st = runStatus(pipeline);
   const isSuccess = st === 'success';
   const isFailure = ['failure', 'timed_out', 'startup_failure'].includes(st);
+  const isCancelled = st === 'cancelled';
   const images = pipeline.images || [];
   const publishActive = images.some((img) => img.build_status === 'building' || img.push_status === 'pushing');
   const publishBusy = publishing || publishActive;
@@ -288,7 +289,7 @@ export default function PipelineDetail() {
               {pipeline.event ? pipeline.event.replace(/_/g, ' ') : 'pipeline'} · {timeAgo(pipeline.created_at)}
             </p>
             <h2 className="font-display mt-3 text-[32px] font-medium leading-[1.05] tracking-[-0.03em] text-white sm:text-[42px]">
-              {isSuccess ? 'Pipeline succeeded.' : isFailure ? 'Pipeline failed.' : pipeline.status === 'completed' ? 'Pipeline completed.' : 'Pipeline is running…'}
+              {isSuccess ? 'Pipeline succeeded.' : isFailure ? 'Pipeline failed.' : isCancelled ? 'Pipeline cancelled.' : pipeline.status === 'completed' ? 'Pipeline completed.' : 'Pipeline is running…'}
             </h2>
           </div>
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:w-[440px]">

@@ -434,8 +434,27 @@ function summarizeRun({ status, conclusion, stages = [], images = [], artifacts 
   return parts.join(' ');
 }
 
+/**
+ * Map a GitHub Actions workflow run to a DevFlow pipeline status.
+ * queued -> pending, in_progress -> running, completed + conclusion -> result.
+ */
+function mapGithubRunStatus(ghRun = {}) {
+  const status = normalizeName(ghRun && ghRun.status);
+  const conclusion = normalizeName(ghRun && ghRun.conclusion);
+  if (status === 'completed') {
+    if (conclusion === 'success') return 'success';
+    if (['failure', 'timed_out', 'startup_failure', 'action_required'].includes(conclusion)) return 'failure';
+    if (conclusion === 'cancelled') return 'cancelled';
+    return conclusion || 'completed';
+  }
+  if (status === 'in_progress') return 'running';
+  if (['queued', 'pending', 'requested', 'waiting'].includes(status)) return 'pending';
+  return status || 'pending';
+}
+
 module.exports = {
   STAGE_TEMPLATE,
+  mapGithubRunStatus,
   isInfrastructureStep,
   isDockerImageStep,
   stageKeyForJob,

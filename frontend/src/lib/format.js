@@ -68,8 +68,8 @@ export function firstLine(text, max = 80) {
 }
 
 const STATUS_MAP = {
-  success: ['Succeeded', 'success'],
-  succeeded: ['Succeeded', 'success'],
+  success: ['Success', 'success'],
+  succeeded: ['Success', 'success'],
   completed: ['Completed', 'success'],
   failure: ['Failed', 'danger'],
   failed: ['Failed', 'danger'],
@@ -78,8 +78,8 @@ const STATUS_MAP = {
   cancelled: ['Cancelled', 'neutral'],
   skipped: ['Skipped', 'neutral'],
   neutral: ['Neutral', 'neutral'],
-  in_progress: ['In progress', 'info'],
-  queued: ['Queued', 'neutral'],
+  in_progress: ['Running', 'info'],
+  queued: ['Pending', 'neutral'],
   pending: ['Pending', 'neutral'],
   requested: ['Requested', 'info'],
   waiting: ['Waiting', 'info'],

@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const repositoryService = require('../services/repositoryService');
+const pipelineService = require('../services/pipelineService');
 
 async function connect(req, res) {
   const repository = await repositoryService.connectRepository(req.body.url);
@@ -43,6 +44,11 @@ function publicRepository(repo) {
 
 async function get(req, res) {
   const id = Number(res.locals.params.id);
+  try {
+    await pipelineService.refreshStaleActiveRuns({ repositoryId: id, limit: 5 });
+  } catch {
+    // Keep cached data if GitHub is temporarily unavailable.
+  }
   const repository = await repositoryService.getRepository(id);
   res.json({ repository: req.isAdmin ? repository : publicRepository(repository) });
 }

@@ -236,12 +236,22 @@ async function triggerWorkflowDispatch({ owner, repo, workflowFile, ref }) {
   if (!ref) throw badRequest('Select a branch before running the pipeline');
   const workflowId = workflowUtils.workflowFileName(workflowFile);
   try {
-    await octokit.rest.actions.createWorkflowDispatch({
+    // return_run_details makes GitHub include the created workflow run in the response.
+    const { data } = await octokit.rest.actions.createWorkflowDispatch({
       owner,
       repo,
       workflow_id: workflowId,
       ref,
+      return_run_details: true,
     });
+    const runId = data && (data.workflow_run_id || (data.workflow_run && data.workflow_run.id));
+    if (runId) {
+      return {
+        workflowRunId: Number(runId),
+        htmlUrl: data.html_url || (data.workflow_run && data.workflow_run.html_url) || null,
+      };
+    }
+    return null;
   } catch (err) {
     if (err.status === 404) {
       throw new AppError(
