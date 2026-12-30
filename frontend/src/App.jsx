@@ -25,8 +25,8 @@ function NotFound() {
       <p className="overline-label mb-3 text-brand-600">Error 404</p>
       <EmptyState
         icon={Compass}
-        title="This page does not exist"
-        text="The page you opened is not part of DevFlow. Go back to the dashboard to continue."
+        title="Page not found"
+        text="This page does not exist."
         action={
           <Link to="/">
             <Button variant="dark">Back to dashboard</Button>

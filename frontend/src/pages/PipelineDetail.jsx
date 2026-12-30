@@ -3,13 +3,10 @@ import { Link, useParams } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowLeft,
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
-  CircleDot,
   Clock,
   CloudUpload,
-  Code2,
   Download,
   ExternalLink,
   FileBox,
@@ -22,7 +19,6 @@ import {
   Rocket,
   Terminal,
   User,
-  XCircle,
 } from 'lucide-react';
 import { useApi } from '../hooks/useApi';
 import { useSocketEvent } from '../hooks/useSocket';
@@ -38,9 +34,9 @@ function StageCard({ stage, index }) {
   const tone = meta === 'success' ? 'ok' : ['failure', 'timed_out'].includes(meta) ? 'bad' : 'lav';
   const steps = stage.steps || [];
   return (
-    <div className="rounded-2xl border border-line bg-white p-4 sm:p-5">
+    <div className="rounded-xl border border-line bg-white p-4">
       <div className="flex flex-wrap items-center gap-3">
-        <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-[10px] font-mono text-[11px] font-medium ${TONE_CLASSES[tone === 'ok' ? 'success' : tone === 'bad' ? 'danger' : 'neutral']}`}>
+        <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg font-mono text-[11px] font-medium ${TONE_CLASSES[tone === 'ok' ? 'success' : tone === 'bad' ? 'danger' : 'neutral']}`}>
           {String(index + 1).padStart(2, '0')}
         </span>
         <div className="min-w-0 flex-1">
@@ -48,7 +44,6 @@ function StageCard({ stage, index }) {
           <p className="mt-0.5 text-[11px] text-muted">
             {stage.started_at ? fmtDate(stage.started_at) : 'Not started'}
             {stage.duration_ms !== null && stage.duration_ms !== undefined ? ` · ${fmtDuration(stage.duration_ms)}` : ''}
-            {stage.stage_key ? ` · ${stage.stage_key}` : ''}
           </p>
         </div>
         <StatusPill status={meta} pulse={stage.status === 'in_progress' || stage.status === 'queued'} />
@@ -61,7 +56,7 @@ function StageCard({ stage, index }) {
             {steps.length} step{steps.length === 1 ? '' : 's'}
           </button>
           {openSteps ? (
-            <ul className="mt-2 space-y-1.5 rounded-xl bg-paper-warm p-3">
+            <ul className="mt-2 space-y-1.5 rounded-lg bg-paper-warm p-3">
               {steps.map((s) => (
                 <li key={`${s.number}-${s.name}`} className="flex items-start gap-2.5 text-xs">
                   <span className="mt-0.5"><StepsStatusIcon status={s.conclusion || s.status} /></span>
@@ -79,7 +74,7 @@ function StageCard({ stage, index }) {
       {stage.log_excerpt ? (
         <div className="mt-3">
           <button type="button" onClick={() => setOpenLogs((v) => !v)} className="inline-flex items-center gap-1.5 text-[11px] font-bold text-brand-600">
-            <Terminal className="h-3.5 w-3.5" /> {openLogs ? 'Hide log output' : 'Show log output'}
+            <Terminal className="h-3.5 w-3.5" /> {openLogs ? 'Hide log' : 'Show log'}
           </button>
           {openLogs ? <pre className="code-block mt-2">{stage.log_excerpt}</pre> : null}
         </div>
@@ -87,7 +82,7 @@ function StageCard({ stage, index }) {
 
       {stage.html_url ? (
         <a href={stage.html_url} target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-1 text-[11px] font-bold text-brand-600 hover:text-brand-700">
-          Open stage on GitHub <ExternalLink className="h-3 w-3" />
+          Open on GitHub <ExternalLink className="h-3 w-3" />
         </a>
       ) : null}
     </div>
@@ -115,7 +110,6 @@ export default function PipelineDetail() {
     if (payload && Number(payload.pipeline_run_id) === Number(id)) reload();
   });
 
-  // Poll while the run is still active as a fallback for live updates.
   useEffect(() => {
     if (!pipeline || pipeline.status === 'completed') return undefined;
     const t = setInterval(reload, 8000);
@@ -135,20 +129,14 @@ export default function PipelineDetail() {
       else reload();
 
       const changes = [];
-      if (summary.newRuns) changes.push(`${summary.newRuns} new run${summary.newRuns === 1 ? '' : 's'} imported`);
-      if (summary.updatedRuns) changes.push(`${summary.updatedRuns} run${summary.updatedRuns === 1 ? '' : 's'} updated`);
-      const attemptNumber = syncedPipeline?.run_attempt || summary.runAttempt || 1;
-      const attempt = attemptNumber > 1 ? ` · attempt ${attemptNumber}` : '';
-      const state = syncedPipeline?.status === 'completed'
-        ? (syncedPipeline.conclusion || 'completed')
-        : (syncedPipeline?.status || summary.status || 'updated');
-
+      if (summary.newRuns) changes.push(`${summary.newRuns} new`);
+      if (summary.updatedRuns) changes.push(`${summary.updatedRuns} updated`);
       if (summary.pending && !summary.githubRunId) {
-        setActionNote(`Sync checked GitHub Actions. No matching workflow run is linked yet${summary.total ? ` (${summary.total} recent run${summary.total === 1 ? '' : 's'} checked)` : ''}. Try again in a few seconds.`);
+        setActionNote('No matching workflow run is linked yet. Try again in a few seconds.');
       } else if (changes.length > 0) {
-        setActionNote(`Synced with GitHub Actions: ${changes.join(', ')}. This run is ${state}${attempt}. Logs, artifacts and images are refreshed.`);
+        setActionNote(`Synced: ${changes.join(', ')}.`);
       } else {
-        setActionNote(`Sync complete. This run is already up to date (${state}${attempt}).`);
+        setActionNote('This run is up to date.');
       }
       if (Array.isArray(summary.errors) && summary.errors.length > 0) {
         setActionError(`Some other runs could not be synced: ${summary.errors.slice(0, 3).join('; ')}${summary.errors.length > 3 ? ' …' : ''}`);
@@ -162,7 +150,7 @@ export default function PipelineDetail() {
 
   const rerun = async () => {
     if (rerunning || busy) return;
-    const confirmed = window.confirm('Rerun all jobs of this workflow on GitHub Actions? This starts a new run attempt and refreshes stages, logs, artifacts and Docker images.');
+    const confirmed = window.confirm('Rerun all jobs of this workflow on GitHub Actions?');
     if (!confirmed) return;
     setRerunning(true);
     setActionError(null);
@@ -172,12 +160,8 @@ export default function PipelineDetail() {
       const syncedPipeline = res?.pipeline || null;
       if (syncedPipeline) setData({ pipeline: syncedPipeline });
       else reload();
-      const before = Number(res?.rerun?.attemptBefore) || 1;
-      const attempt = Number(res?.rerun?.runAttempt || syncedPipeline?.run_attempt) || before + 1;
-      const state = syncedPipeline?.status === 'completed'
-        ? (syncedPipeline.conclusion || 'completed')
-        : (syncedPipeline?.status || res?.rerun?.status || 'queued');
-      setActionNote(`Rerun started on GitHub Actions · attempt ${attempt}. DevFlow synced this run. It is ${state}. Stages, logs, artifacts and images update automatically.`);
+      const attempt = Number(res?.rerun?.runAttempt || syncedPipeline?.run_attempt) || 1;
+      setActionNote(`Rerun started on GitHub Actions · attempt ${attempt}.`);
     } catch (err) {
       setActionError(err?.response?.data?.error?.message || err?.message || 'Could not rerun the workflow on GitHub Actions.');
       reload();
@@ -220,9 +204,9 @@ export default function PipelineDetail() {
       const res = await post(`/pipelines/${id}/publish`, {}, { timeout: 20 * 60 * 1000 });
       const result = res.publish;
       if (result?.ok) {
-        setActionNote(`Pushed ${result.images.length} image(s) to Docker Hub with tags ${result.tags.join(' and ')}.`);
+        setActionNote(`Pushed ${result.images.length} image(s) to Docker Hub.`);
       } else {
-        setActionError(`Some images were not pushed to Docker Hub: ${(result?.failed || []).join(', ') || 'check the image logs'}.`);
+        setActionError(`Some images were not pushed: ${(result?.failed || []).join(', ') || 'check the image logs'}.`);
       }
       reload();
     } catch (err) {
@@ -240,46 +224,33 @@ export default function PipelineDetail() {
   const st = runStatus(pipeline);
   const isSuccess = st === 'success';
   const isFailure = ['failure', 'timed_out', 'startup_failure'].includes(st);
-  const stageTone = isSuccess ? 'ok' : isFailure ? 'bad' : 'brand';
-  const stages = pipeline.stages || [];
-  const ranDockerStage = stages.some((s) => s.stage_key === 'docker' || /(^|-)docker/.test(s.stage_key || ''));
   const images = pipeline.images || [];
-  const hasImages = images.length > 0;
   const publishActive = images.some((img) => img.build_status === 'building' || img.push_status === 'pushing');
   const publishBusy = publishing || publishActive;
   const builtCount = images.filter((img) => img.build_status === 'success').length;
   const pushedCount = images.filter((img) => img.push_status === 'pushed').length;
-  const allPushed = hasImages && pushedCount === images.length;
-  const anyPublishFailed = images.some((img) => img.build_status === 'failed' || img.push_status === 'failed');
+  const allPushed = images.length > 0 && pushedCount === images.length;
   const publishSubtitle = publishBusy
-    ? `Publishing in progress · ${builtCount} of ${images.length} built · ${pushedCount} of ${images.length} pushed to Docker Hub`
+    ? `Publishing · ${pushedCount}/${images.length} pushed`
     : allPushed
-      ? `Published to Docker Hub · ${images.length} image(s) with commit SHA and latest tags`
-      : anyPublishFailed
-        ? 'The last publish did not complete. Check the image logs, then publish again.'
-        : 'Built by the pipeline. Publish to Docker Hub before deployment.';
-  const summary = pipeline.summary
-    || (isSuccess
-      ? 'All executed stages passed.'
-      : isFailure
-        ? 'The workflow failed. Read the failure reason and stage logs below.'
-        : 'DevFlow syncs with GitHub Actions every few seconds. Stage progress updates live.');
+      ? `Published to Docker Hub · ${images.length} image(s)`
+      : images.length
+        ? 'Built by the pipeline. Publish to Docker Hub before deployment.'
+        : undefined;
 
   return (
     <div>
-      <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
           <Link to="/pipelines" className="mb-3 inline-flex items-center gap-1.5 font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-brand-600 hover:text-brand-700">
             <ArrowLeft className="h-3.5 w-3.5" /> All pipelines
           </Link>
-          <p className="overline-label flex items-center gap-2 text-brand-600">
-            <span className="h-1.5 w-1.5 bg-brand-500" /> Pipeline run
-          </p>
-          <h1 className="font-display mt-2 text-[32px] font-medium leading-[1.05] tracking-[-0.03em] text-ink sm:text-[44px]">
+          <p className="overline-label text-brand-600">Pipeline run</p>
+          <h1 className="font-display mt-2 text-[32px] font-medium leading-[1.05] tracking-[-0.03em] text-ink sm:text-[42px]">
             {pipeline.repository_name} <span className="text-brand-500">#{pipeline.run_number || pipeline.id}</span>
           </h1>
-          <p className="mt-3 text-sm text-ink-soft">
-            {pipeline.repository_full_name} · branch <span className="font-mono font-semibold">{pipeline.branch || '—'}</span>
+          <p className="mt-2 text-sm text-ink-soft">
+            {pipeline.repository_full_name} · <span className="font-mono font-semibold">{pipeline.branch || '—'}</span>
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -290,15 +261,9 @@ export default function PipelineDetail() {
                 icon={rerunning ? Loader2 : RotateCcw}
                 onClick={rerun}
                 disabled={rerunning || busy || pipeline.status !== 'completed' || !pipeline.github_run_id}
-                title={
-                  !pipeline.github_run_id
-                    ? 'This run is not linked to GitHub Actions yet'
-                    : pipeline.status !== 'completed'
-                      ? 'Wait for this workflow to finish before you rerun it'
-                      : 'Re-run all jobs of this workflow on GitHub Actions'
-                }
+                title={!pipeline.github_run_id ? 'Not linked to GitHub Actions yet' : 'Re-run all jobs on GitHub Actions'}
               >
-                {rerunning ? 'Rerunning…' : 'Rerun Pipeline'}
+                {rerunning ? 'Rerunning…' : 'Rerun'}
               </Button>
               <Button variant="soft" icon={busy ? Loader2 : RefreshCw} onClick={sync} disabled={busy || rerunning}>
                 {busy ? 'Syncing…' : 'Sync now'}
@@ -314,21 +279,17 @@ export default function PipelineDetail() {
       </div>
 
       {actionError ? <ErrorBanner message={actionError} className="mb-5" /> : null}
-      {actionNote ? <div role="status" className="mb-5 rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700">{actionNote}</div> : null}
+      {actionNote ? <div role="status" className="mb-5 rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700">{actionNote}</div> : null}
 
-      {/* Status hero */}
-      <section className="hero-dark mb-5 p-6 sm:p-8">
-        <span className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full border border-white/10" />
-        <span className="pointer-events-none absolute -bottom-24 left-1/4 h-48 w-48 rounded-full border border-white/10" />
-        <div className="relative flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+      <section className="hero-dark mb-5 p-6 sm:p-7">
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
           <div className="min-w-0">
-            <p className="overline-label flex items-center gap-2 text-mint">
-              <span className="h-1.5 w-1.5 bg-mint" /> {pipeline.event ? pipeline.event.replace(/_/g, ' ') : 'pipeline'} · {timeAgo(pipeline.created_at)}
+            <p className="overline-label text-mint">
+              {pipeline.event ? pipeline.event.replace(/_/g, ' ') : 'pipeline'} · {timeAgo(pipeline.created_at)}
             </p>
-            <h2 className="font-display mt-4 text-[34px] font-medium leading-[1.05] tracking-[-0.03em] text-white sm:text-[46px]">
+            <h2 className="font-display mt-3 text-[32px] font-medium leading-[1.05] tracking-[-0.03em] text-white sm:text-[42px]">
               {isSuccess ? 'Pipeline succeeded.' : isFailure ? 'Pipeline failed.' : pipeline.status === 'completed' ? 'Pipeline completed.' : 'Pipeline is running…'}
             </h2>
-            <p className="mt-3 max-w-xl text-sm leading-relaxed text-white/60">{summary}</p>
           </div>
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:w-[440px]">
             {[
@@ -347,23 +308,16 @@ export default function PipelineDetail() {
       </section>
 
       {isFailure && pipeline.failure_reason ? (
-        <div className="mb-5 rounded-2xl border border-rose-200 bg-rose-50 p-5">
+        <div className="mb-5 rounded-xl border border-rose-200 bg-rose-50 p-4">
           <p className="flex items-center gap-2 text-sm font-bold text-rose-700">
             <AlertTriangle className="h-4 w-4" /> Failure reason
           </p>
           <pre className="mt-2 whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-rose-800">{pipeline.failure_reason}</pre>
         </div>
       ) : null}
-      {isSuccess && !isFailure ? (
-        <InfoNote tone="success" className="mb-5">
-          {hasImages
-            ? 'All executed stages passed. Publish the images to Docker Hub below. Then use Deploy Project on the Deployments page to deploy the full Docker Compose project, or deploy a single image after it is verified.'
-            : 'All executed stages passed. This workflow did not build a Docker image, so there is nothing to deploy from this run.'}
-        </InfoNote>
-      ) : null}
       {!pipeline.github_run_id && pipeline.status !== 'completed' ? (
         <InfoNote tone="warn" className="mb-5">
-          The workflow dispatch was sent. DevFlow is waiting for GitHub Actions to report the run. This page updates automatically.
+          Waiting for GitHub Actions to report this run. The page updates automatically.
         </InfoNote>
       ) : null}
 
@@ -371,8 +325,7 @@ export default function PipelineDetail() {
         <div className="space-y-4">
           <Card>
             <SectionHeader
-              title="Pipeline stages"
-              subtitle="Stages mapped from the GitHub Actions jobs and steps of this run"
+              title="Stages"
               action={<StatusPill status={st} pulse={pipeline.status !== 'completed'} />}
             />
             {pipeline.stages?.length ? (
@@ -382,26 +335,24 @@ export default function PipelineDetail() {
                 ))}
               </div>
             ) : (
-              <EmptyState icon={Clock} title="Waiting for stages" text="Stage details appear as soon as GitHub Actions starts the jobs." />
+              <EmptyState icon={Clock} title="Waiting for stages" />
             )}
           </Card>
         </div>
 
         <div className="space-y-5">
           <Card>
-            <SectionHeader title="Run details" />
-            <div className="space-y-2.5 rounded-2xl bg-lav-50 p-4">
+            <SectionHeader title="Details" />
+            <div className="space-y-2.5 rounded-xl bg-lav-50 p-4">
               <MetaRow label="Repository">{pipeline.repository_full_name}</MetaRow>
               <MetaRow label="Branch">{pipeline.branch || '—'}</MetaRow>
               <MetaRow label="Event">{pipeline.event || '—'}</MetaRow>
-              <MetaRow label="Status">{pipeline.status}</MetaRow>
-              <MetaRow label="Result">{pipeline.conclusion || '—'}</MetaRow>
-              <MetaRow label="Run number">{pipeline.run_number || '—'}</MetaRow>
+              <MetaRow label="Result">{pipeline.conclusion || pipeline.status}</MetaRow>
               <MetaRow label="Started">{fmtDate(pipeline.started_at)}</MetaRow>
               <MetaRow label="Finished">{fmtDate(pipeline.completed_at)}</MetaRow>
               <MetaRow label="Duration">{fmtDuration(pipeline.duration_ms)}</MetaRow>
             </div>
-            <div className="mt-4 rounded-2xl border border-line p-4">
+            <div className="mt-4 rounded-xl border border-line p-4">
               <p className="flex items-center gap-2 text-xs font-bold text-ink"><GitCommitHorizontal className="h-4 w-4 text-brand-500" /> Commit</p>
               <p className="mt-2 break-words text-xs font-semibold text-ink-soft">{pipeline.commit_message || 'No commit message'}</p>
               <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-muted">
@@ -412,16 +363,16 @@ export default function PipelineDetail() {
           </Card>
 
           <Card>
-            <SectionHeader title="Build artifacts" subtitle="Uploaded by the workflow" />
+            <SectionHeader title="Artifacts" />
             {pipeline.artifacts?.length ? (
               <div className="space-y-2">
                 {pipeline.artifacts.map((a) => (
-                  <div key={a.id} className="flex items-center gap-3 rounded-2xl bg-lav-50 px-3 py-2.5">
+                  <div key={a.id} className="flex items-center gap-3 rounded-xl bg-lav-50 px-3 py-2.5">
                     <IconTile icon={FileBox} tone="lav" size="sm" />
                     <div className="min-w-0 flex-1 leading-tight">
                       <p className="truncate text-xs font-bold text-ink">{a.name}</p>
                       <p className="mt-0.5 text-[11px] text-muted">
-                        {fmtBytes(a.size_bytes)} · {fmtDate(a.created_at)} · {a.expired ? 'Expired on GitHub' : 'Available'}
+                        {fmtBytes(a.size_bytes)} · {fmtDate(a.created_at, false)}{a.expired ? ' · expired' : ''}
                       </p>
                     </div>
                     {admin ? (
@@ -429,8 +380,8 @@ export default function PipelineDetail() {
                         type="button"
                         onClick={() => downloadArtifact(a)}
                         disabled={a.expired}
-                        className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white text-brand-600 transition hover:bg-lav-100 disabled:cursor-not-allowed disabled:opacity-40"
-                        title={a.expired ? 'This artifact expired on GitHub and cannot be downloaded' : 'Download artifact'}
+                        className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white text-brand-600 transition hover:bg-lav-100 disabled:cursor-not-allowed disabled:opacity-40"
+                        title={a.expired ? 'This artifact expired on GitHub' : 'Download artifact'}
                         aria-label={`Download ${a.name}`}
                       >
                         <Download className="h-3.5 w-3.5" />
@@ -440,11 +391,7 @@ export default function PipelineDetail() {
                 ))}
               </div>
             ) : (
-              <p className="rounded-2xl bg-lav-50 px-4 py-4 text-xs text-muted">
-                {pipeline.status === 'completed'
-                  ? 'No artifacts were attached to this run. Use Sync now to fetch them from GitHub again.'
-                  : 'Artifacts appear when the artifact stage finishes.'}
-              </p>
+              <p className="rounded-xl bg-lav-50 px-4 py-3 text-xs text-muted">No artifacts.</p>
             )}
           </Card>
 
@@ -453,34 +400,23 @@ export default function PipelineDetail() {
               title="Docker images"
               subtitle={publishSubtitle}
               action={
-                admin ? (
-                  <div className="flex items-center gap-3">
-                    {images.length ? (
-                      <Button
-                        variant="soft"
-                        size="sm"
-                        icon={publishBusy ? Loader2 : CloudUpload}
-                        onClick={publishImages}
-                        disabled={publishBusy}
-                        title={publishBusy ? 'A publish request is already running for this run' : 'Build, tag and push all images to Docker Hub'}
-                      >
-                        {publishBusy ? `Publishing… (${pushedCount}/${images.length} pushed)` : allPushed ? 'Publish again' : 'Publish to Docker Hub'}
-                      </Button>
-                    ) : null}
-                    <Link to="/images" className="font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-brand-600 hover:text-brand-700">All images</Link>
-                  </div>
+                admin && images.length ? (
+                  <Button
+                    variant="soft"
+                    size="sm"
+                    icon={publishBusy ? Loader2 : CloudUpload}
+                    onClick={publishImages}
+                    disabled={publishBusy}
+                  >
+                    {publishBusy ? `Publishing… (${pushedCount}/${images.length})` : allPushed ? 'Publish again' : 'Publish'}
+                  </Button>
                 ) : null
               }
             />
-            {publishBusy ? (
-              <div className="mb-3 rounded-xl bg-[#efecff] px-4 py-3 text-xs font-semibold text-brand-700">
-                Publish is running. Built {builtCount} of {images.length}. Pushed {pushedCount} of {images.length}. Deployment stays disabled until Docker Hub confirms every image.
-              </div>
-            ) : null}
             {images.length ? (
               <div className="space-y-2.5">
                 {images.map((img) => (
-                  <div key={img.id} className="rounded-2xl bg-lav-50 p-4">
+                  <div key={img.id} className="rounded-xl bg-lav-50 p-4">
                     <div className="flex items-center gap-2.5">
                       <IconTile icon={Package} tone="brand" size="sm" />
                       <p className="min-w-0 flex-1 break-all text-xs font-bold text-ink">{img.full_name}</p>
@@ -491,27 +427,22 @@ export default function PipelineDetail() {
                       </Badge>
                       <StatusPill status={img.push_status} />
                       {img.registry ? <Badge tone="neutral">{img.registry}</Badge> : null}
-                      {Array.isArray(img.tags) && img.tags.length > 0 ? <Badge tone="neutral">tags: {img.tags.join(', ')}</Badge> : null}
                     </div>
-                    <div className="mt-2 space-y-1 text-[10px] text-muted">
-                      <p className="break-all font-mono">Image ID: {img.image_id || '—'}</p>
-                      <p>Size: {img.size_bytes ? fmtBytes(img.size_bytes) : '—'}</p>
-                      <p className="break-all font-mono">Tags: {Array.isArray(img.tags) && img.tags.length > 0 ? img.tags.join(', ') : '—'}</p>
-                      <p className="break-all font-mono">Digest: {img.digest || '—'}</p>
-                    </div>
+                    <p className="mt-2 break-all font-mono text-[10px] text-muted">
+                      {img.size_bytes ? fmtBytes(img.size_bytes) : '—'}
+                      {Array.isArray(img.tags) && img.tags.length > 0 ? ` · tags: ${img.tags.join(', ')}` : ''}
+                      {img.digest ? ` · ${img.digest.slice(0, 19)}…` : ''}
+                    </p>
                     {admin ? (
                       img.deployable ? (
                         <Link to={`/deployments?imageId=${img.id}`} className="mt-3 inline-block">
-                          <Button variant="dark" size="sm" icon={Rocket}>Deploy this image</Button>
+                          <Button variant="dark" size="sm" icon={Rocket}>Deploy</Button>
                         </Link>
                       ) : (
                         <div className="mt-3">
-                          <Button variant="dark" size="sm" icon={Rocket} disabled title="This image is not available to the deployment environment">
-                            Deploy this image
+                          <Button variant="dark" size="sm" icon={Rocket} disabled title="Not available in the deployment environment">
+                            Deploy
                           </Button>
-                          <p className="mt-2 text-[11px] text-muted">
-                            Not available in the deployment environment. Publish to Docker Hub or build it locally to enable deployment.
-                          </p>
                         </div>
                       )
                     ) : null}
@@ -519,15 +450,7 @@ export default function PipelineDetail() {
                 ))}
               </div>
             ) : (
-              <p className="rounded-2xl bg-lav-50 px-4 py-4 text-xs text-muted">
-                {isSuccess
-                  ? ranDockerStage
-                    ? 'The run succeeded, but no image details were found. Check that the workflow uploads the devflow-image-info artifact after the Docker build.'
-                    : 'This workflow did not build a Docker image, so no image record exists and this run cannot be deployed.'
-                  : isFailure
-                    ? 'No Docker image was built by this run.'
-                    : 'An image record appears only if the Docker stage builds an image.'}
-              </p>
+              <p className="rounded-xl bg-lav-50 px-4 py-3 text-xs text-muted">No Docker image for this run.</p>
             )}
           </Card>
         </div>

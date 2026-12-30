@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
-  Boxes,
   Code2,
   Download,
   ExternalLink,
@@ -12,12 +11,10 @@ import {
   GitCommitHorizontal,
   History,
   Loader2,
-  Package,
   Play,
   RefreshCw,
   Rocket,
   ShieldAlert,
-  Sparkles,
   Trash2,
   Workflow,
 } from 'lucide-react';
@@ -41,7 +38,6 @@ import {
   ViewAllLink,
 } from '../components/ui';
 import { WorkflowGuide } from '../components/WorkflowGuide';
-import { FlowRibbons } from '../components/FlowArt';
 import { firstLine, fmtDate, fmtDuration, runStatus, shortSha, timeAgo } from '../lib/format';
 
 function StructureList({ paths }) {
@@ -82,7 +78,6 @@ export default function RepositoryDetail() {
   if (!repo) return null;
 
   const analysis = repo.analysis || {};
-  const deployableImages = (repo.images || []).filter((img) => img.deployable);
 
   const run = async (branch) => {
     setBusy('run');
@@ -133,7 +128,7 @@ export default function RepositoryDetail() {
     setImportNote(null);
     try {
       const res = await post(`/repositories/${repo.id}/pipelines/import`, {});
-      setImportNote(`Synced with GitHub Actions: ${res.imported} new run(s), ${res.updated ?? 0} updated (${res.total} found).`);
+      setImportNote(`Synced: ${res.imported} new, ${res.updated ?? 0} updated.`);
       reload();
     } catch (err) {
       setActionError(err?.response?.data?.error?.message || 'Could not import pipeline history.');
@@ -157,7 +152,7 @@ export default function RepositoryDetail() {
     ? 'This project type is not supported yet.'
     : !repo.workflowFile
       ? analysis.devflowWorkflowProblem
-        ? 'Add workflow_dispatch to the DevFlow workflow file, then re-analyze.'
+        ? 'Add workflow_dispatch to the workflow file, then re-analyze.'
         : 'Add the DevFlow workflow file first.'
       : !selectedBranch
         ? 'Select a branch.'
@@ -168,7 +163,7 @@ export default function RepositoryDetail() {
       <PageHead
         eyebrow={`${repo.owner} / ${repo.visibility}`}
         title={repo.name}
-        subtitle={repo.description || 'No repository description.'}
+        subtitle={repo.description || undefined}
         back={
           <Link to="/repositories" className="mb-3 inline-flex items-center gap-1.5 font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-brand-600 hover:text-brand-700">
             <ArrowLeft className="h-3.5 w-3.5" /> All repositories
@@ -192,124 +187,87 @@ export default function RepositoryDetail() {
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[1.55fr_1fr]">
         <div className="space-y-5">
-          {/* Run pipeline hero */}
-          <section className="hero-card p-6 sm:p-7">
-            <FlowRibbons className="pointer-events-none absolute inset-y-0 right-0 hidden h-full w-[56%] opacity-65 md:block" />
-            <div className="relative">
-              <p className="overline-label flex items-center gap-2 text-brand-600">
-                <span className="h-1.5 w-1.5 bg-brand-500" /> CI/CD pipeline
-              </p>
-              <h2 className="font-display mt-4 max-w-xl text-[32px] font-medium leading-[1.05] tracking-[-0.03em] text-ink sm:text-[40px]">Run the pipeline on your branch</h2>
-              <p className="mt-3 max-w-xl text-sm leading-relaxed text-ink-soft">
-                DevFlow dispatches the GitHub Actions workflow on the selected branch. Pipeline stages show the real jobs and steps that ran on GitHub.
-              </p>
-
-              <div className="mt-6 flex max-w-2xl flex-col gap-2.5 sm:flex-row sm:items-center">
-                <div className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg border border-line bg-white px-4 py-2.5">
-                  <GitBranch className="h-4 w-4 shrink-0 text-ink" />
-                  <select
-                    value={selectedBranch}
-                    onChange={(e) => (admin ? selectBranch(e.target.value) : null)}
-                    disabled={busy !== null || !admin}
-                    className="w-full bg-transparent text-sm font-semibold text-ink outline-none"
-                    aria-label="Select branch"
-                  >
-                    {(repo.branches || []).map((b) => (
-                      <option key={b.name} value={b.name}>
-                        {b.name}{b.name === repo.defaultBranch ? ' (default)' : ''}
-                      </option>
-                    ))}
-                  </select>
-                  {busy === 'branch' ? <Loader2 className="h-4 w-4 animate-spin text-brand-500" /> : null}
-                </div>
-                {admin ? (
-                  <Button
-                    variant="dark"
-                    size="lg"
-                    icon={busy === 'run' ? Loader2 : Play}
-                    disabled={Boolean(runDisabledReason) || busy !== null}
-                    onClick={() => run(selectedBranch)}
-                    className="shrink-0"
-                  >
-                    {busy === 'run' ? 'Dispatching…' : 'Run Pipeline'}
-                  </Button>
-                ) : null}
+          <section className="hero-card p-5 sm:p-6">
+            <p className="overline-label text-brand-600">Pipeline</p>
+            <div className="mt-4 flex flex-col gap-2.5 sm:flex-row sm:items-center">
+              <div className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg border border-line bg-white px-4 py-2.5">
+                <GitBranch className="h-4 w-4 shrink-0 text-ink" />
+                <select
+                  value={selectedBranch}
+                  onChange={(e) => (admin ? selectBranch(e.target.value) : null)}
+                  disabled={busy !== null || !admin}
+                  className="w-full bg-transparent text-sm font-semibold text-ink outline-none"
+                  aria-label="Select branch"
+                >
+                  {(repo.branches || []).map((b) => (
+                    <option key={b.name} value={b.name}>
+                      {b.name}{b.name === repo.defaultBranch ? ' (default)' : ''}
+                    </option>
+                  ))}
+                </select>
+                {busy === 'branch' ? <Loader2 className="h-4 w-4 animate-spin text-brand-500" /> : null}
               </div>
-              {runDisabledReason ? (
-                <p className="mt-3 inline-flex items-center gap-1.5 rounded-md border border-line bg-white px-3 py-1.5 font-mono text-[10px] font-medium uppercase tracking-[0.06em] text-ink-soft">
-                  <ShieldAlert className="h-3.5 w-3.5 text-amber-600" /> {runDisabledReason}
-                </p>
-              ) : (
-                <p className="mt-3 font-mono text-[10px] text-muted">
-                  Workflow: <span className="text-ink">{repo.workflowFile}</span> · ref: <span className="text-ink">{selectedBranch}</span>
-                </p>
-              )}
+              {admin ? (
+                <Button
+                  variant="dark"
+                  icon={busy === 'run' ? Loader2 : Play}
+                  disabled={Boolean(runDisabledReason) || busy !== null}
+                  onClick={() => run(selectedBranch)}
+                  className="shrink-0"
+                >
+                  {busy === 'run' ? 'Dispatching…' : 'Run Pipeline'}
+                </Button>
+              ) : null}
             </div>
+            {runDisabledReason ? (
+              <p className="mt-3 inline-flex items-center gap-1.5 text-[11px] text-ink-soft">
+                <ShieldAlert className="h-3.5 w-3.5 text-amber-600" /> {runDisabledReason}
+              </p>
+            ) : null}
           </section>
 
-          {/* Analysis summary */}
           <Card>
             <SectionHeader
-              title="Repository analysis"
-              subtitle={`Read-only inspection${analysis.analyzedAt ? ` · updated ${timeAgo(analysis.analyzedAt)}` : ''}`}
+              title="Analysis"
               action={<Badge tone={analysis.supported ? 'success' : 'warning'}>{analysis.projectKind || 'Unknown project'}</Badge>}
             />
-            <div className="grid grid-cols-1 gap-x-8 gap-y-2.5 rounded-2xl bg-lav-50 p-4 sm:grid-cols-2">
-              <MetaRow label="Project type">{analysis.projectKind || '—'}</MetaRow>
+            <div className="grid grid-cols-1 gap-x-8 gap-y-2.5 rounded-xl bg-lav-50 p-4 sm:grid-cols-2">
               <MetaRow label="Package manager">{analysis.packageManager || '—'}</MetaRow>
               <MetaRow label="Build script">{analysis.scripts?.build ? <code className="text-[11px]">{analysis.scripts.build}</code> : 'Not found'}</MetaRow>
               <MetaRow label="Test script">{analysis.scripts?.test ? <code className="text-[11px]">{analysis.scripts.test}</code> : 'Not found'}</MetaRow>
               <MetaRow label="Dockerfile">{analysis.hasDockerfile ? <span className="font-mono text-[11px]">{analysis.dockerfilePath}</span> : 'Not found'}</MetaRow>
               <MetaRow label="Docker Compose">{analysis.hasDockerCompose ? 'Present' : 'Not found'}</MetaRow>
               <MetaRow label="App port">{analysis.appPort || 3000}</MetaRow>
-              <MetaRow label="DevFlow workflow">
-                {analysis.hasDevflowWorkflow ? (
-                  <span className="font-mono text-[11px]">{analysis.devflowWorkflow.file}</span>
-                ) : analysis.devflowWorkflowProblem ? (
-                  <span className="text-amber-700">Needs workflow_dispatch</span>
-                ) : (
-                  'Not found'
-                )}
+              <MetaRow label="Workflow">
+                {analysis.hasDevflowWorkflow
+                  ? <span className="font-mono text-[11px]">{analysis.devflowWorkflow.file}</span>
+                  : analysis.devflowWorkflowProblem ? <span className="text-amber-700">Needs workflow_dispatch</span> : 'Not found'}
               </MetaRow>
             </div>
 
             {analysis.devflowWorkflowProblem && !analysis.hasDevflowWorkflow ? (
               <InfoNote tone="warn" className="mt-4">
-                {analysis.devflowWorkflowProblem} Add <code className="text-[11px]">workflow_dispatch:</code> under the <code className="text-[11px]">on:</code> section of that file, then re-analyze.
-              </InfoNote>
-            ) : null}
-            {!analysis.hasTestScript ? (
-              <InfoNote tone="warn" className="mt-4">
-                No <b>test</b> script was found in package.json. DevFlow reports a test stage only when the workflow runs tests.
-              </InfoNote>
-            ) : null}
-            {!analysis.hasDockerfile ? (
-              <InfoNote className="mt-3">
-                No Dockerfile was found. The DevFlow workflow generates a small Node.js or static-site Dockerfile inside the GitHub Actions runner. It does not touch your repository.
+                Add <code className="text-[11px]">workflow_dispatch:</code> under <code className="text-[11px]">on:</code> in that file, then re-analyze.
               </InfoNote>
             ) : null}
 
-            <div className="mt-5">
-              <p className="mb-2 text-xs font-bold text-ink">
-                Dependencies <span className="font-semibold text-muted">({analysis.dependencyCount || 0})</span>
-              </p>
-              {analysis.dependencies?.length ? (
+            {analysis.dependencies?.length ? (
+              <div className="mt-5">
+                <p className="mb-2 text-xs font-bold text-ink">Dependencies <span className="font-semibold text-muted">({analysis.dependencyCount || 0})</span></p>
                 <div className="flex flex-wrap gap-1.5">
-                  {analysis.dependencies.slice(0, 16).map((dep) => (
+                  {analysis.dependencies.slice(0, 12).map((dep) => (
                     <span key={dep} className="rounded-full bg-lav-100 px-2.5 py-1 font-mono text-[10px] font-semibold text-brand-700">{dep}</span>
                   ))}
-                  {analysis.dependencies.length > 16 ? (
-                    <span className="rounded-full bg-lav-50 px-2.5 py-1 text-[10px] font-semibold text-muted">+{analysis.dependencies.length - 16} more</span>
+                  {analysis.dependencies.length > 12 ? (
+                    <span className="rounded-full bg-lav-50 px-2.5 py-1 text-[10px] font-semibold text-muted">+{analysis.dependencies.length - 12}</span>
                   ) : null}
                 </div>
-              ) : (
-                <p className="text-xs text-muted">No package.json dependencies found.</p>
-              )}
-            </div>
+              </div>
+            ) : null}
 
-            <div className="mt-5">
-              <p className="mb-2 text-xs font-bold text-ink">GitHub Actions workflows</p>
-              {analysis.workflows?.length ? (
+            {analysis.workflows?.length ? (
+              <div className="mt-5">
+                <p className="mb-2 text-xs font-bold text-ink">Workflows</p>
                 <div className="flex flex-wrap gap-1.5">
                   {analysis.workflows.map((wf) => (
                     <span key={wf} className="inline-flex items-center gap-1.5 rounded-full bg-lav-50 px-2.5 py-1 font-mono text-[10px] text-ink-soft">
@@ -317,10 +275,8 @@ export default function RepositoryDetail() {
                     </span>
                   ))}
                 </div>
-              ) : (
-                <p className="text-xs text-muted">No workflow files in .github/workflows.</p>
-              )}
-            </div>
+              </div>
+            ) : null}
           </Card>
 
           {!analysis.hasDevflowWorkflow ? (
@@ -330,25 +286,23 @@ export default function RepositoryDetail() {
           ) : null}
 
           <Card>
-            <SectionHeader title="Project structure" subtitle={`${analysis.structure?.length || 0} paths shown (up to 3 levels deep)`} />
-            <div className="thin-scroll max-h-[320px] overflow-y-auto rounded-2xl bg-lav-50 p-4">
+            <SectionHeader title="Structure" subtitle={`${analysis.structure?.length || 0} paths`} />
+            <div className="thin-scroll max-h-[320px] overflow-y-auto rounded-xl bg-lav-50 p-4">
               <StructureList paths={analysis.structure} />
             </div>
-            <p className="mt-3 text-[11px] text-muted">DevFlow only reads this structure through the GitHub API. It never changes your repository.</p>
           </Card>
         </div>
 
         <div className="space-y-5">
           <Card>
-            <SectionHeader title="Repository details" action={<Badge tone={repo.visibility === 'private' ? 'dark' : 'neutral'}>{repo.visibility}</Badge>} />
-            <div className="space-y-2.5 rounded-2xl bg-lav-50 p-4">
+            <SectionHeader title="Details" action={<Badge tone={repo.visibility === 'private' ? 'dark' : 'neutral'}>{repo.visibility}</Badge>} />
+            <div className="space-y-2.5 rounded-xl bg-lav-50 p-4">
               <MetaRow label="Language">{repo.language || '—'}</MetaRow>
               <MetaRow label="Default branch">{repo.defaultBranch}</MetaRow>
-              <MetaRow label="Selected branch">{repo.selectedBranch || repo.defaultBranch}</MetaRow>
               <MetaRow label="Branches">{repo.branches?.length || 0}</MetaRow>
               <MetaRow label="Connected">{fmtDate(repo.createdAt, false)}</MetaRow>
             </div>
-                          <div className="mt-4 rounded-2xl border border-line p-4">
+            <div className="mt-4 rounded-xl border border-line p-4">
               <p className="flex items-center gap-2 text-xs font-bold text-ink"><GitCommitHorizontal className="h-4 w-4 text-brand-500" /> Latest commit</p>
               <p className="mt-2 text-xs font-semibold text-ink-soft">{firstLine(repo.latestCommit?.message, 120) || 'No commit message'}</p>
               <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-muted">
@@ -358,27 +312,12 @@ export default function RepositoryDetail() {
                 <span>{fmtDate(repo.latestCommit?.date)}</span>
               </div>
             </div>
-            <div className="mt-4 flex flex-wrap gap-1.5">
-              {(repo.branches || []).slice(0, 10).map((b) => (
-                <button
-                  key={b.name}
-                  type="button"
-                  onClick={() => (admin ? selectBranch(b.name) : null)}
-                  disabled={!admin}
-                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-mono text-[10px] font-medium transition ${
-                    b.name === selectedBranch ? 'bg-ink text-mint' : 'border border-line bg-white text-ink-soft hover:border-ink hover:text-ink'
-                  }`}
-                >
-                  <GitBranch className="h-3 w-3" /> {b.name}
-                </button>
-              ))}
-            </div>
             {admin ? (
               <button
                 type="button"
                 onClick={disconnect}
                 disabled={busy !== null}
-                className="mt-5 inline-flex items-center gap-1.5 text-[11px] font-bold text-rose-500 hover:text-rose-600 disabled:opacity-50"
+                className="mt-4 inline-flex items-center gap-1.5 text-[11px] font-bold text-rose-500 hover:text-rose-600 disabled:opacity-50"
               >
                 <Trash2 className="h-3.5 w-3.5" /> {busy === 'disconnect' ? 'Disconnecting…' : 'Disconnect repository'}
               </button>
@@ -388,11 +327,10 @@ export default function RepositoryDetail() {
           <Card>
             <SectionHeader
               title="Pipeline history"
-              subtitle={`${repo.recentRuns?.length || 0} recent run(s)`}
               action={
                 admin && repo.workflowFile ? (
                   <Button variant="soft" size="sm" icon={busy === 'import' ? Loader2 : Download} onClick={importHistory} disabled={busy !== null}>
-                    {busy === 'import' ? 'Importing…' : 'Import from GitHub'}
+                    {busy === 'import' ? 'Importing…' : 'Import'}
                   </Button>
                 ) : null
               }
@@ -401,7 +339,7 @@ export default function RepositoryDetail() {
             {repo.recentRuns?.length ? (
               <div className="space-y-2">
                 {repo.recentRuns.map((r) => (
-                  <Link key={r.id} to={`/pipelines/${r.id}`} className="flex items-center gap-3 rounded-2xl bg-lav-50 px-3 py-2.5 transition hover:bg-lav-100">
+                  <Link key={r.id} to={`/pipelines/${r.id}`} className="flex items-center gap-3 rounded-xl bg-lav-50 px-3 py-2.5 transition hover:bg-lav-100">
                     <IconTile icon={History} tone={runStatus(r) === 'success' ? 'ok' : runStatus(r) === 'failure' ? 'bad' : 'lav'} size="sm" />
                     <div className="min-w-0 flex-1 leading-tight">
                       <p className="text-xs font-bold text-ink">Run #{r.run_number || r.id} <span className="font-medium text-muted">· {r.branch || '—'}</span></p>
@@ -412,9 +350,9 @@ export default function RepositoryDetail() {
                 ))}
               </div>
             ) : (
-              <EmptyState icon={History} title="No runs recorded" text="Run the pipeline or import existing workflow runs from GitHub." />
+              <p className="rounded-xl bg-lav-50 px-4 py-4 text-xs text-muted">No runs recorded.</p>
             )}
-            <div className="mt-3"><ViewAllLink to="/pipelines">All pipeline runs</ViewAllLink></div>
+            <div className="mt-3"><ViewAllLink to="/pipelines">All runs</ViewAllLink></div>
           </Card>
 
           <Card>
@@ -422,41 +360,27 @@ export default function RepositoryDetail() {
             {repo.deployments?.length ? (
               <div className="space-y-2">
                 {repo.deployments.map((d) => (
-                  <div key={d.id} className="flex items-center gap-3 rounded-2xl bg-lav-50 px-3 py-2.5">
+                  <div key={d.id} className="flex items-center gap-3 rounded-xl bg-lav-50 px-3 py-2.5">
                     <IconTile icon={Rocket} tone="brand" size="sm" />
                     <div className="min-w-0 flex-1 leading-tight">
                       <p className="truncate text-xs font-bold text-ink">v{d.version} · {d.image_ref}</p>
-                      <p className="mt-0.5 text-[11px] text-muted">{timeAgo(d.created_at)}{d.url ? ` · ${d.url}` : ''}</p>
+                      <p className="mt-0.5 truncate text-[11px] text-muted">{timeAgo(d.created_at)}{d.url ? ` · ${d.url}` : ''}</p>
                     </div>
                     <StatusPill status={d.status} />
                   </div>
                 ))}
               </div>
             ) : (
-              <EmptyState
-                icon={Rocket}
-                title="Not deployed yet"
-                text={
-                  deployableImages.length > 0
-                    ? 'A Docker image is ready. Deploy it with Docker Compose from the Deployments page.'
-                    : 'No deployable Docker image exists yet. Deployment stays disabled until a pipeline image is published to Docker Hub or a local build creates an image.'
-                }
-              />
+              <p className="rounded-xl bg-lav-50 px-4 py-4 text-xs text-muted">Not deployed yet.</p>
             )}
-            {admin ? (
-              <div className="mt-4 grid grid-cols-2 gap-2">
-                <Link to="/images"><Button variant="soft" size="sm" icon={Package} className="w-full">Images</Button></Link>
-                <Link to="/containers"><Button variant="soft" size="sm" icon={Boxes} className="w-full">Containers</Button></Link>
-              </div>
-            ) : null}
           </Card>
 
           <Card>
-            <SectionHeader title="Build artifacts" subtitle={`${repo.artifacts?.length || 0} artifact(s) from workflow runs`} />
+            <SectionHeader title="Artifacts" subtitle={`${repo.artifacts?.length || 0}`} />
             {repo.artifacts?.length ? (
               <div className="space-y-2">
                 {repo.artifacts.slice(0, 6).map((a) => (
-                  <div key={a.id} className="flex items-center gap-2.5 rounded-2xl bg-lav-50 px-3 py-2 text-xs">
+                  <div key={a.id} className="flex items-center gap-2.5 rounded-xl bg-lav-50 px-3 py-2 text-xs">
                     <Code2 className="h-3.5 w-3.5 shrink-0 text-brand-500" />
                     <span className="min-w-0 flex-1 truncate font-semibold text-ink">{a.name}</span>
                     <span className="text-[11px] text-muted">{a.expired ? 'expired' : fmtDate(a.created_at, false)}</span>
@@ -464,7 +388,7 @@ export default function RepositoryDetail() {
                 ))}
               </div>
             ) : (
-              <p className="rounded-2xl bg-lav-50 px-4 py-4 text-xs text-muted">No artifacts were uploaded by the workflow runs.</p>
+              <p className="rounded-xl bg-lav-50 px-4 py-4 text-xs text-muted">No artifacts.</p>
             )}
           </Card>
         </div>

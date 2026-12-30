@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Bot, Eraser, FileText, GitBranch, Loader2, Send, Sparkles, User } from 'lucide-react';
 import { useApi } from '../hooks/useApi';
 import { post } from '../services/api';
-import { Button, Card, EmptyState, ErrorBanner, Field, IconTile, InfoNote, LoadingBlock, PageHead, SectionHeader } from '../components/ui';
+import { Button, Card, EmptyState, ErrorBanner, Field, IconTile, LoadingBlock, PageHead, SectionHeader } from '../components/ui';
 import { cx, firstLine, runStatus, timeAgo } from '../lib/format';
 
 function Message({ role, content }) {
@@ -118,7 +118,6 @@ export default function Assistant() {
       <PageHead
         eyebrow="Groq AI"
         title="AI Assistant"
-        subtitle="Ask about pipelines, failures and logs. Requests go through the DevFlow backend, and obvious secrets are removed from logs before they are sent to Groq."
         actions={
           configured ? (
             <Button variant="soft" icon={Eraser} onClick={clearChat} disabled={sending || messages.length === 0}>
@@ -135,30 +134,25 @@ export default function Assistant() {
           <EmptyState
             icon={Sparkles}
             title="Groq is not configured"
-            text="Add a Groq API key on the Settings page to use the AI assistant, explain pipeline failures and analyze logs."
+            text="Add an API key in Settings."
             action={<Link to="/settings"><Button variant="dark">Open Settings</Button></Link>}
           />
         </Card>
       ) : (
         <>
-          <InfoNote className="mb-5">
-            Groq model: <b>{model}</b>. Chat history stays in this browser tab only and is cleared on refresh.
-          </InfoNote>
-
           <div className="grid grid-cols-1 gap-5 xl:grid-cols-[1.2fr_1fr]">
             <Card className="flex min-h-[420px] flex-col">
               <SectionHeader
                 title="Chat"
-                subtitle="Ask a DevOps question or paste an error message"
-                action={<IconTile icon={Sparkles} tone="brand" size="sm" />}
+                subtitle={model ? `Model: ${model}` : undefined}
               />
               <div className="thin-scroll flex-1 space-y-3 overflow-y-auto rounded-2xl bg-lav-50 p-4">
                 {messages.length === 0 ? (
                   <div className="flex h-full flex-col items-center justify-center gap-2 py-8 text-center">
                     <Bot className="h-6 w-6 text-lav-400" />
                     <p className="text-xs font-semibold text-ink">Start a conversation</p>
-                    <p className="max-w-xs text-[11px] leading-relaxed text-muted">
-                      Example: &quot;My Docker build fails on the npm ci step. What should I check?&quot;
+                    <p className="max-w-xs text-[11px] text-muted">
+                      Example: &quot;My Docker build fails on npm ci. What should I check?&quot;
                     </p>
                   </div>
                 ) : (
@@ -195,7 +189,6 @@ export default function Assistant() {
               <Card>
                 <SectionHeader
                   title="Explain a pipeline run"
-                  subtitle="Uses the real status, stages and log excerpts stored by DevFlow"
                   action={<IconTile icon={GitBranch} tone="lav" size="sm" />}
                 />
                 <Field label="Pipeline run">
@@ -232,7 +225,6 @@ export default function Assistant() {
               <Card>
                 <SectionHeader
                   title="Analyze logs"
-                  subtitle="Paste a build or deployment log. Secrets are redacted before sending."
                   action={<IconTile icon={FileText} tone="lav" size="sm" />}
                 />
                 <form onSubmit={analyzeLogs} className="space-y-3">
@@ -256,7 +248,7 @@ export default function Assistant() {
                   <div className="mt-4 rounded-2xl border border-line bg-paper-warm p-4">
                     <p className="overline-label mb-2 text-muted">AI analysis · {logResult.model}</p>
                     <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-ink">{logResult.analysis}</p>
-                    {logResult.truncated ? <p className="mt-2 text-[10px] text-muted">The log was long, so DevFlow sent the start and the end of it.</p> : null}
+                    {logResult.truncated ? <p className="mt-2 text-[10px] text-muted">The log was truncated before sending.</p> : null}
                   </div>
                 ) : null}
               </Card>

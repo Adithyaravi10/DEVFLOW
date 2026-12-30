@@ -59,14 +59,14 @@ export function Topbar({ onMenu }) {
               <>
                 <span className={cx('h-1.5 w-1.5 rounded-full', live.connected ? 'bg-emerald-500 animate-pulse-dot' : 'bg-amber-400')} />
                 <span className="font-mono text-[10.5px] font-medium uppercase tracking-[0.12em] text-muted">
-                  {live.connected ? 'Live updates connected' : 'Reconnecting to live updates…'}
+                  {live.connected ? 'Live' : 'Reconnecting…'}
                 </span>
               </>
             ) : (
               <>
                 <Cloud className="h-3.5 w-3.5 text-lav-500" />
                 <span className="font-mono text-[10.5px] font-medium uppercase tracking-[0.12em] text-muted">
-                  Hosted mode · auto refresh
+                  Auto refresh
                 </span>
               </>
             )}
@@ -74,19 +74,21 @@ export function Topbar({ onMenu }) {
         </div>
 
         <div className="flex items-center gap-2">
-          <Link
-            to={admin ? '/monitoring' : '/login'}
-            className={cx(
-              'hidden items-center gap-1.5 rounded-md border px-2.5 py-1.5 font-mono text-[10px] font-medium uppercase tracking-[0.06em] sm:inline-flex',
-              docker?.available
-                ? 'border-emerald-200 bg-mint-soft text-mint-ink'
-                : 'border-amber-200 bg-amber-50 text-amber-800'
-            )}
-            title={docker?.available ? `Docker Engine ${docker.version || ''}` : docker?.reason || status?.reason || 'Docker status unknown'}
-          >
-            <Cpu className="h-3.5 w-3.5" />
-            {docker?.available ? `Docker ${docker.version || 'ready'}` : docker?.hosted ? 'Docker hosted off' : 'Docker not detected'}
-          </Link>
+          {docker && !docker.hosted ? (
+            <Link
+              to={admin ? '/monitoring' : '/login'}
+              className={cx(
+                'hidden items-center gap-1.5 rounded-md border px-2.5 py-1.5 font-mono text-[10px] font-medium uppercase tracking-[0.06em] sm:inline-flex',
+                docker.available
+                  ? 'border-emerald-200 bg-mint-soft text-mint-ink'
+                  : 'border-line bg-paper-warm text-ink-soft'
+              )}
+              title={docker.available ? `Docker Engine ${docker.version || ''}` : docker.reason || 'Docker status unknown'}
+            >
+              <Cpu className="h-3.5 w-3.5" />
+              {docker.available ? `Docker ${docker.version || 'ready'}` : 'Docker off'}
+            </Link>
+          ) : null}
 
           {admin ? (
             <div className="relative">
@@ -119,7 +121,7 @@ export function Topbar({ onMenu }) {
                     <div className="thin-scroll max-h-[340px] space-y-1.5 overflow-y-auto pr-0.5">
                       {notifications.length === 0 ? (
                         <p className="rounded-xl bg-lav-100 px-4 py-6 text-center text-xs leading-relaxed text-muted">
-                          No notifications yet. Pipeline and deployment events appear here.
+                          No notifications yet.
                         </p>
                       ) : (
                         notifications.map((n) => {

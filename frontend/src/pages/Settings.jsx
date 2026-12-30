@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CheckCircle2, CloudUpload, Cpu, ExternalLink, Github, KeyRound, Loader2, Save, Server, ShieldCheck, Sparkles, Activity, Trash2 } from 'lucide-react';
+import { CheckCircle2, CloudUpload, Cpu, ExternalLink, Github, Loader2, Save, ShieldCheck, Sparkles, Activity, Trash2 } from 'lucide-react';
 import { useApi } from '../hooks/useApi';
 import { get, put, remove } from '../services/api';
 import { Badge, Button, Card, ErrorBanner, Field, IconTile, InfoNote, LoadingBlock, MetaRow, PageHead, SectionHeader } from '../components/ui';
@@ -223,11 +223,7 @@ export default function Settings() {
 
   return (
     <div>
-      <PageHead
-        eyebrow="Configuration"
-        title="Settings"
-        subtitle="Tokens are validated on the backend, encrypted with AES-256-GCM and never sent back to the browser in full."
-      />
+      <PageHead eyebrow="Configuration" title="Settings" />
 
       {actionError ? <ErrorBanner message={actionError} className="mb-5" /> : null}
       {note ? <InfoNote tone="success" className="mb-5">{note}</InfoNote> : null}
@@ -236,7 +232,6 @@ export default function Settings() {
         <Card>
           <SectionHeader
             title="GitHub"
-            subtitle="Used for repositories, workflow runs, job logs and artifacts"
             action={github?.configured ? <Badge tone="success" dot>Configured</Badge> : <Badge tone="warning" dot>Not configured</Badge>}
           />
           <div className="flex items-center gap-3 rounded-2xl bg-lav-50 p-4">
@@ -245,10 +240,8 @@ export default function Settings() {
               <p className="text-sm font-bold text-ink">{github?.configured ? (github.login ? `Signed in as ${github.login}` : 'Token configured') : 'No GitHub token'}</p>
               <p className="mt-0.5 text-[11px] text-muted">
                 {github?.configured
-                  ? github.source === 'env'
-                    ? 'Loaded from backend environment (GITHUB_TOKEN).'
-                    : 'Saved in the database, encrypted.'
-                  : 'Connect private repositories and trigger GitHub Actions workflows.'}
+                  ? github.source === 'env' ? 'From environment (GITHUB_TOKEN).' : 'Saved encrypted.'
+                  : 'Add a token for private repositories and workflows.'}
               </p>
             </div>
             {github?.tokenMasked ? <span className="font-mono text-[11px] text-ink-soft">{github.tokenMasked}</span> : null}
@@ -259,7 +252,7 @@ export default function Settings() {
               label="Personal access token"
               hint={
                 <>
-                  Classic token scopes: <b>repo</b> and <b>workflow</b>. Fine-grained token: Contents read, Actions read/write, Workflows read/write.{' '}
+                  Needs repo and workflow scopes.{' '}
                   <a href="https://github.com/settings/tokens/new?scopes=repo,workflow&description=DevFlow" target="_blank" rel="noreferrer" className="font-bold text-brand-600 underline underline-offset-2">
                     Create a token <ExternalLink className="inline h-3 w-3" />
                   </a>
@@ -284,14 +277,13 @@ export default function Settings() {
         <Card>
           <SectionHeader
             title="Docker Hub"
-            subtitle="Used to tag and push images from DevFlow"
             action={dockerhub?.configured ? <Badge tone="success" dot>Configured</Badge> : <Badge tone="neutral" dot>Not configured</Badge>}
           />
           <div className="flex items-center gap-3 rounded-2xl bg-lav-50 p-4">
             <IconTile icon={CloudUpload} tone={dockerhub?.configured ? 'brand' : 'lav'} />
             <div className="min-w-0 flex-1">
               <p className="text-sm font-bold text-ink">{dockerhub?.username || 'No Docker Hub account'}</p>
-              <p className="mt-0.5 text-[11px] text-muted">For pipeline pushes, add DOCKERHUB_USERNAME and DOCKERHUB_TOKEN as repository secrets in GitHub.</p>
+              <p className="mt-0.5 text-[11px] text-muted">Also add DOCKERHUB_USERNAME and DOCKERHUB_TOKEN as GitHub secrets.</p>
             </div>
             {dockerhub?.tokenMasked ? <span className="font-mono text-[11px] text-ink-soft">{dockerhub.tokenMasked}</span> : null}
           </div>
@@ -299,7 +291,7 @@ export default function Settings() {
             <Field label="Docker Hub username">
               <input className="input" value={hubUser} onChange={(e) => setHubUser(e.target.value)} placeholder="your-dockerhub-id" autoComplete="off" />
             </Field>
-            <Field label="Access token" hint="Create one in Docker Hub → Account settings → Personal access tokens (Read & Write).">
+            <Field label="Access token" hint="Read & Write personal access token.">
               <input className="input" type="password" value={hubToken} onChange={(e) => setHubToken(e.target.value)} placeholder="dckr_pat_…" autoComplete="off" />
             </Field>
             <div className="flex flex-wrap gap-2 sm:col-span-2">
@@ -323,7 +315,6 @@ export default function Settings() {
         <Card>
           <SectionHeader
             title="Groq"
-            subtitle="AI assistant for failure explanations and log analysis"
             action={groq?.configured ? <Badge tone="success" dot>Configured</Badge> : <Badge tone="neutral" dot>Not configured</Badge>}
           />
           <div className="flex items-center gap-3 rounded-2xl bg-lav-50 p-4">
@@ -332,10 +323,8 @@ export default function Settings() {
               <p className="text-sm font-bold text-ink">{groq?.configured ? `Model: ${groq.model}` : 'No Groq API key'}</p>
               <p className="mt-0.5 text-[11px] text-muted">
                 {groq?.configured
-                  ? groq.source === 'env'
-                    ? 'API key loaded from backend environment (GROQ_API_KEY).'
-                    : 'API key saved in the database, encrypted.'
-                  : 'Add a Groq API key to explain pipeline failures and analyze logs.'}
+                  ? groq.source === 'env' ? 'From environment (GROQ_API_KEY).' : 'Saved encrypted.'
+                  : 'Add a key for the AI assistant.'}
               </p>
             </div>
             {groq?.keyMasked ? <span className="font-mono text-[11px] text-ink-soft">{groq.keyMasked}</span> : null}
@@ -345,7 +334,7 @@ export default function Settings() {
               label="Groq API key"
               hint={
                 <>
-                  Create a key in Groq Cloud → API Keys. Leave blank to keep the saved key.{' '}
+                  Leave blank to keep the saved key.{' '}
                   <a href="https://console.groq.com/keys" target="_blank" rel="noreferrer" className="font-bold text-brand-600 underline underline-offset-2">
                     Open Groq keys <ExternalLink className="inline h-3 w-3" />
                   </a>
@@ -354,7 +343,7 @@ export default function Settings() {
             >
               <input className="input" type="password" value={groqKey} onChange={(e) => setGroqKey(e.target.value)} placeholder="gsk_…" autoComplete="off" spellCheck="false" />
             </Field>
-            <Field label="Model" hint="Leave blank to keep the current model. Default: llama-3.3-70b-versatile. Any Groq chat model works.">
+            <Field label="Model" hint="Leave blank to keep the current model.">
               <input className="input" value={groqModel} onChange={(e) => setGroqModel(e.target.value)} placeholder={groq?.model || groq?.defaultModel || 'llama-3.3-70b-versatile'} autoComplete="off" spellCheck="false" />
             </Field>
             <div className="flex flex-wrap gap-2 sm:col-span-2">
@@ -373,7 +362,6 @@ export default function Settings() {
         <Card>
           <SectionHeader
             title="UptimeRobot"
-            subtitle="External uptime monitors (API v3). Separate from DevFlow health checks."
             action={uptimerobot?.configured ? <Badge tone="success" dot>Configured</Badge> : <Badge tone="neutral" dot>Not configured</Badge>}
           />
           <div className="flex items-center gap-3 rounded-2xl bg-lav-50 p-4">
@@ -382,10 +370,8 @@ export default function Settings() {
               <p className="text-sm font-bold text-ink">{uptimerobot?.configured ? 'UptimeRobot API key configured' : 'No UptimeRobot API key'}</p>
               <p className="mt-0.5 text-[11px] text-muted">
                 {uptimerobot?.configured
-                  ? uptimerobot.source === 'env'
-                    ? 'API key loaded from backend environment (UPTIMEROBOT_API_KEY).'
-                    : 'API key saved in the database, encrypted.'
-                  : 'Add a read-only API key to view your external monitors in DevFlow.'}
+                  ? uptimerobot.source === 'env' ? 'From environment (UPTIMEROBOT_API_KEY).' : 'Saved encrypted.'
+                  : 'Add a read-only API key.'}
               </p>
             </div>
             {uptimerobot?.keyMasked ? <span className="font-mono text-[11px] text-ink-soft">{uptimerobot.keyMasked}</span> : null}
@@ -395,7 +381,7 @@ export default function Settings() {
               label="UptimeRobot API key"
               hint={
                 <>
-                  Create a read-only API key in UptimeRobot → Integrations &amp; API → API keys. DevFlow reads monitors only when you open the page.{' '}
+                  Read-only API key.{' '}
                   <a href="https://uptimerobot.com/dashboard#mySettings" target="_blank" rel="noreferrer" className="font-bold text-brand-600 underline underline-offset-2">
                     Open UptimeRobot settings <ExternalLink className="inline h-3 w-3" />
                   </a>
@@ -420,7 +406,6 @@ export default function Settings() {
         <Card>
           <SectionHeader
             title="SonarQube"
-            subtitle="SonarQube Community Build Web API for code quality"
             action={sonarqube?.configured ? <Badge tone="success" dot>Configured</Badge> : <Badge tone="neutral" dot>Not configured</Badge>}
           />
           <div className="flex items-center gap-3 rounded-2xl bg-lav-50 p-4">
@@ -429,19 +414,17 @@ export default function Settings() {
               <p className="truncate text-sm font-bold text-ink">{sonarqube?.url || 'No SonarQube server'}</p>
               <p className="mt-0.5 text-[11px] text-muted">
                 {sonarqube?.configured
-                  ? sonarqube.source === 'env'
-                    ? 'Token loaded from backend environment (SONARQUBE_TOKEN).'
-                    : 'Token saved in the database, encrypted.'
-                  : 'Connect a local or remote SonarQube server to view projects and quality gates.'}
+                  ? sonarqube.source === 'env' ? 'From environment (SONARQUBE_TOKEN).' : 'Saved encrypted.'
+                  : 'Add a server URL and token.'}
               </p>
             </div>
             {sonarqube?.tokenMasked ? <span className="font-mono text-[11px] text-ink-soft">{sonarqube.tokenMasked}</span> : null}
           </div>
           <form onSubmit={saveSonarQube} className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Field label="Server URL" hint="Example: http://localhost:9000. Only http and https URLs are accepted.">
+            <Field label="Server URL" hint="http://localhost:9000">
               <input className="input" value={sqUrl} onChange={(e) => setSqUrl(e.target.value)} placeholder={sonarqube?.url || 'http://localhost:9000'} autoComplete="off" spellCheck="false" />
             </Field>
-            <Field label="User token" hint="Create a token in SonarQube → My Account → Security → Tokens. Leave blank to keep the saved token.">
+            <Field label="User token" hint="Leave blank to keep the saved token.">
               <input className="input" type="password" value={sqToken} onChange={(e) => setSqToken(e.target.value)} placeholder="squ_…" autoComplete="off" spellCheck="false" />
             </Field>
             <div className="flex flex-wrap gap-2 sm:col-span-2">
@@ -469,7 +452,6 @@ export default function Settings() {
         <Card>
           <SectionHeader
             title="Docker Engine"
-            subtitle="Needed for images, containers, compose deployments and container metrics"
             action={docker?.available ? <Badge tone="success" dot>Connected</Badge> : <Badge tone="danger" dot>Not reachable</Badge>}
           />
           <div className="flex items-center gap-3 rounded-2xl bg-lav-50 p-4">
@@ -484,31 +466,21 @@ export default function Settings() {
               </p>
               <p className="mt-0.5 text-xs leading-relaxed text-muted">
                 {docker?.available
-                  ? 'DevFlow talks to the local Docker Engine through the Docker CLI.'
+                  ? 'Ready for builds, containers and deployments.'
                   : docker?.hosted || data?.server?.hosted
-                    ? 'Docker image builds, containers, compose deployments and local workspace operations are disabled on Vercel. Run DevFlow locally for these features.'
-                    : `${docker?.reason || 'Docker is not reachable.'} Install Docker Desktop, start it, then refresh this page.`}
+                    ? 'Available only in local mode.'
+                    : `${docker?.reason || 'Docker is not reachable.'} Start Docker Desktop and refresh.`}
               </p>
             </div>
           </div>
-          {!docker?.available ? (
-            <InfoNote tone="warn" className="mt-4">
-              Pipeline runs and monitoring of GitHub data still work without Docker. Local image builds, container control, Docker Compose deployments and container CPU/memory need the Docker Engine.
-            </InfoNote>
-          ) : null}
         </Card>
 
         <Card>
-          <SectionHeader title="Backend" subtitle="DevFlow server information" />
-          <div className="space-y-2.5 rounded-2xl bg-lav-50 p-4">
+          <SectionHeader title="Backend" />
+          <div className="space-y-2.5 rounded-xl bg-lav-50 p-4">
             <MetaRow label="Node.js">{data?.server?.node || '—'}</MetaRow>
-            <MetaRow label="Hosted mode">{data?.server?.hosted ? 'Yes' : 'No (local development)'}</MetaRow>
-            <MetaRow label="API base">/api</MetaRow>
-            <MetaRow label="Token storage">AES-256-GCM encrypted in PostgreSQL</MetaRow>
-          </div>
-          <div className="mt-4 flex items-center gap-2 rounded-2xl bg-lav-50 px-4 py-3 text-xs text-ink-soft">
-            <KeyRound className="h-4 w-4 text-brand-500" />
-            Secrets stay on the backend. The frontend only receives masked token values.
+            <MetaRow label="Hosted mode">{data?.server?.hosted ? 'Yes' : 'No'}</MetaRow>
+            <MetaRow label="Token storage">Encrypted in PostgreSQL</MetaRow>
           </div>
         </Card>
       </div>

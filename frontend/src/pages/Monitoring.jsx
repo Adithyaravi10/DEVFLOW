@@ -14,13 +14,12 @@ function ResponseChart({ history }) {
   const points = (history || []).map((h) => ({
     at: h.checked_at,
     ms: h.response_time_ms ?? 0,
-    status: h.status,
   }));
   if (points.length < 2) {
-    return <p className="rounded-2xl bg-lav-50 px-4 py-5 text-center text-[11px] text-muted">Response time history builds up after a few health checks.</p>;
+    return <p className="rounded-xl bg-lav-50 px-4 py-4 text-center text-[11px] text-muted">Response time history appears after a few checks.</p>;
   }
   return (
-    <div className="h-[130px] w-full">
+    <div className="h-[120px] w-full">
       <ResponsiveContainer width="100%" height="100%">
         <AreaChart data={points} margin={{ top: 8, right: 6, left: -26, bottom: 0 }}>
           <defs>
@@ -49,7 +48,7 @@ function UsageBar({ label, value, percent, icon: Icon }) {
   const pct = Math.max(0, Math.min(100, Number(percent) || 0));
   const high = pct > 85;
   return (
-    <div className="rounded-xl border border-line bg-paper-warm px-3 py-2.5">
+    <div className="rounded-lg border border-line bg-paper-warm px-3 py-2.5">
       <div className="flex items-center justify-between text-[11px]">
         <span className="inline-flex items-center gap-1.5 font-semibold text-ink-soft"><Icon className="h-3.5 w-3.5 text-brand-500" /> {label}</span>
         <span className="font-mono font-medium text-ink">{value ?? '—'}</span>
@@ -100,18 +99,17 @@ export default function Monitoring() {
   };
 
   const tiles = [
-    { key: 'healthy', label: 'Healthy', tone: 'ok', value: counts.healthy, hint: 'HTTP 2xx–3xx' },
-    { key: 'unhealthy', label: 'Unhealthy', tone: 'bad', value: counts.unhealthy, hint: 'Bad HTTP status' },
-    { key: 'unavailable', label: 'Unavailable', tone: 'warn', value: counts.unavailable, hint: 'No response' },
-    { key: 'pending', label: 'Pending', tone: 'lav', value: counts.pending, hint: 'Waiting for first check' },
+    { key: 'healthy', label: 'Healthy', tone: 'ok', value: counts.healthy },
+    { key: 'unhealthy', label: 'Unhealthy', tone: 'bad', value: counts.unhealthy },
+    { key: 'unavailable', label: 'Unavailable', tone: 'warn', value: counts.unavailable },
+    { key: 'pending', label: 'Pending', tone: 'lav', value: counts.pending },
   ];
 
   return (
     <div>
       <PageHead
         eyebrow="Health checks"
-        title="Application monitoring"
-        subtitle="DevFlow sends real HTTP requests to each running deployment and reads live container usage from the Docker Engine."
+        title="Monitoring"
         actions={
           admin ? (
             <Button variant="dark" icon={busy === 'all' ? Loader2 : RefreshCw} onClick={checkAll} disabled={busy !== null || apps.length === 0}>
@@ -121,44 +119,41 @@ export default function Monitoring() {
         }
       />
 
-      <DockerNotice docker={overview?.docker} action="Container metrics need Docker" />
+      <DockerNotice docker={overview?.docker} action="Container metrics" />
       {actionError ? <ErrorBanner message={actionError} className="mb-5" /> : null}
       {error ? <ErrorBanner message={error} onRetry={reload} className="mb-5" /> : null}
 
       <div className="mb-5 grid grid-cols-2 gap-4 xl:grid-cols-4">
         {tiles.map((t) => (
-          <Card key={t.key} className="flex flex-col gap-3 p-5">
-            <div className="flex items-center justify-between gap-2">
-              <p className="overline-label text-muted">{t.label}</p>
-              <IconTile icon={t.key === 'healthy' ? HeartPulse : Activity} tone={t.tone} size="sm" />
-            </div>
+          <Card key={t.key} className="flex items-center gap-3 p-4">
+            <IconTile icon={t.key === 'healthy' ? HeartPulse : Activity} tone={t.tone} size="sm" />
             <div>
-              <p className="font-display text-[34px] font-medium leading-none tracking-[-0.035em] text-ink">{t.value}</p>
-              <p className="mt-2 text-[11px] text-muted">{t.hint}</p>
+              <p className="font-display text-[24px] font-medium leading-none tracking-[-0.03em] text-ink">{t.value}</p>
+              <p className="mt-1.5 font-mono text-[9.5px] font-medium uppercase tracking-[0.08em] text-muted">{t.label}</p>
             </div>
           </Card>
         ))}
       </div>
 
       {loading && !overview ? (
-        <Card><LoadingBlock label="Loading monitoring data…" /></Card>
+        <Card><LoadingBlock label="Loading monitoring…" /></Card>
       ) : apps.length === 0 ? (
         <Card>
           <EmptyState
             icon={Stethoscope}
             title="Nothing to monitor yet"
-            text="Health checks start when a deployment is running. Deploy an application from the Deployments page, then come back here."
+            text="Health checks start when a deployment is running."
             action={admin ? <Link to="/deployments"><Button variant="soft">Go to deployments</Button></Link> : null}
           />
         </Card>
       ) : (
         <div className="space-y-5">
-          <p className="text-[11px] text-muted">
-            {overview?.checkedAt ? `Last update ${fmtDate(overview.checkedAt)} (${timeAgo(overview.checkedAt)})` : ''} · checks run every 30 seconds in the background.
-          </p>
+          {overview?.checkedAt ? (
+            <p className="text-[11px] text-muted">Last update {timeAgo(overview.checkedAt)}</p>
+          ) : null}
           <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
             {apps.map((app) => (
-              <Card key={app.deploymentId} className="transition hover:border-ink/20">
+              <Card key={app.deploymentId}>
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="flex min-w-0 items-start gap-3">
                     <IconTile icon={HeartPulse} tone={app.health === 'healthy' ? 'ok' : app.health === 'unhealthy' || app.health === 'unavailable' ? 'bad' : 'lav'} />
@@ -177,30 +172,27 @@ export default function Monitoring() {
                   </div>
                 </div>
 
-                <div className="mt-4 grid grid-cols-1 gap-2 rounded-2xl bg-lav-50 p-4 sm:grid-cols-2">
+                <div className="mt-4 grid grid-cols-1 gap-2 rounded-xl bg-lav-50 p-4 sm:grid-cols-2">
                   <MetaRow label="HTTP status">{app.httpStatus ?? '—'}</MetaRow>
                   <MetaRow label="Response time">{app.responseTimeMs !== null && app.responseTimeMs !== undefined ? `${app.responseTimeMs} ms` : '—'}</MetaRow>
-                  <MetaRow label="Uptime (recent checks)">{app.uptimePercent !== null && app.uptimePercent !== undefined ? `${app.uptimePercent}%` : '—'}</MetaRow>
+                  <MetaRow label="Uptime">{app.uptimePercent !== null && app.uptimePercent !== undefined ? `${app.uptimePercent}%` : '—'}</MetaRow>
                   <MetaRow label="Last checked">{app.checkedAt ? timeAgo(app.checkedAt) : '—'}</MetaRow>
                 </div>
-                {app.error ? <p className="mt-3 rounded-2xl bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700">{app.error}</p> : null}
+                {app.error ? <p className="mt-3 rounded-xl bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700">{app.error}</p> : null}
 
                 <div className="mt-4">
                   <p className="mb-2 text-xs font-bold text-ink">Response time</p>
                   <ResponseChart history={app.history} />
                 </div>
 
-                <div className="mt-4">
-                  <SectionHeader title="Containers" subtitle={`${app.containers.length} container(s) in this deployment`} className="mb-2" />
-                  {app.containers.length === 0 ? (
-                    <p className="rounded-2xl bg-lav-50 px-4 py-3 text-[11px] text-muted">No container records yet. DevFlow refreshes container state every 15 seconds.</p>
-                  ) : (
+                {app.containers.length > 0 ? (
+                  <div className="mt-4">
+                    <SectionHeader title="Containers" subtitle={`${app.containers.length}`} className="mb-2" />
                     <div className="space-y-2.5">
                       {app.containers.map((c) => (
-                        <div key={c.id} className="rounded-2xl border border-line p-3">
+                        <div key={c.id} className="rounded-xl border border-line p-3">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="min-w-0 flex-1 truncate text-xs font-bold text-ink">{c.container_name}</span>
-                            <Badge tone={c.role === 'database' ? 'info' : 'dark'}>{c.role || 'container'}</Badge>
                             <StatusPill status={c.status} />
                             {c.health && c.health !== 'none' ? <StatusPill status={c.health} /> : null}
                           </div>
@@ -211,13 +203,13 @@ export default function Monitoring() {
                         </div>
                       ))}
                     </div>
-                  )}
-                </div>
+                  </div>
+                ) : null}
 
                 {admin ? (
                   <div className="mt-4 flex justify-end">
                     <Button variant="soft" size="sm" icon={busy === `dep-${app.deploymentId}` ? Loader2 : RefreshCw} onClick={() => checkOne(app)} disabled={busy !== null}>
-                      {busy === `dep-${app.deploymentId}` ? 'Checking…' : 'Check this app'}
+                      {busy === `dep-${app.deploymentId}` ? 'Checking…' : 'Check'}
                     </Button>
                   </div>
                 ) : null}
@@ -227,15 +219,14 @@ export default function Monitoring() {
 
           {containers.length > 0 ? (
             <Card>
-              <SectionHeader title="Running managed containers" subtitle="Live CPU and memory from docker stats" />
+              <SectionHeader title="Running containers" />
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
                 {containers.map((c) => (
-                  <div key={c.containerId} className="rounded-2xl bg-lav-50 p-4">
+                  <div key={c.containerId} className="rounded-xl bg-lav-50 p-4">
                     <p className="truncate text-xs font-bold text-ink">{c.name}</p>
                     <p className="mt-0.5 truncate text-[11px] text-muted">{c.image}</p>
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
                       <StatusPill status={c.status} />
-                      {c.role ? <Badge tone="dark">{c.role}</Badge> : null}
                     </div>
                     <div className="mt-3 grid grid-cols-2 gap-2">
                       <UsageBar label="CPU" value={c.cpuPercent !== null && c.cpuPercent !== undefined ? `${c.cpuPercent}%` : '—'} percent={c.cpuPercent} icon={Cpu} />

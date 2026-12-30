@@ -57,7 +57,6 @@ export default function Containers() {
       <PageHead
         eyebrow="Docker"
         title="Containers"
-        subtitle="Only containers created by DevFlow are listed and controlled. Start, stop, restart and read their logs."
         actions={<Button variant="soft" icon={RefreshCw} onClick={reload}>Refresh</Button>}
       />
 
@@ -72,7 +71,7 @@ export default function Containers() {
           <EmptyState
             icon={Boxes}
             title="No managed containers"
-            text="Containers appear here after DevFlow deploys an application with Docker Compose. Containers created outside DevFlow are never shown or changed."
+            text="Containers appear after DevFlow deploys an application."
           />
         </Card>
       ) : (
@@ -90,7 +89,6 @@ export default function Containers() {
                         <p className="truncate text-sm font-bold text-ink">{c.container_name || '—'}</p>
                         {c.role ? <Badge tone={c.role === 'database' ? 'info' : 'dark'}>{c.role}</Badge> : null}
                         <StatusPill status={c.status} pulse={c.status === 'restarting'} />
-                        {c.health && c.health !== 'none' ? <StatusPill status={c.health} /> : null}
                       </div>
                       <p className="mt-1 break-all font-mono text-[11px] text-muted">{c.container_id?.slice(0, 12)} · {c.image || 'unknown image'}</p>
                       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-ink-soft">

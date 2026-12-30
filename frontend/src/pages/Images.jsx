@@ -84,7 +84,6 @@ export default function Images() {
       <PageHead
         eyebrow="Docker"
         title="Docker images"
-        subtitle="Images built by your GitHub Actions pipeline or local Docker build. Push them to Docker Hub, then deploy a single image or the full Docker Compose project."
         actions={
           <Button variant="dark" icon={formOpen ? X : Hammer} onClick={() => setFormOpen((v) => !v)}>
             {formOpen ? 'Close builder' : 'Build locally'}
@@ -98,8 +97,7 @@ export default function Images() {
 
       {formOpen ? (
         <Card className="mb-5">
-          <p className="text-sm font-bold text-ink">Build a Docker image from your repository</p>
-          <p className="mt-1 text-xs text-muted">DevFlow clones the selected branch into its local workspace and runs <span className="font-mono">docker build</span>. Your GitHub repository is not changed.</p>
+          <p className="text-sm font-bold text-ink">Build a Docker image</p>
           <form onSubmit={buildImage} className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <Field label="Repository">
               <select className="input" value={repositoryId} onChange={(e) => { setRepositoryId(e.target.value); setBranch(''); }} required>
@@ -116,12 +114,12 @@ export default function Images() {
             <Field label="Image tag">
               <input className="input" value={tag} onChange={(e) => setTag(e.target.value)} placeholder="local" />
             </Field>
-            <Field label="Dockerfile path" hint="Optional. Defaults to the Dockerfile found by analysis.">
+            <Field label="Dockerfile path" hint="Optional">
               <input className="input" value={dockerfile} onChange={(e) => setDockerfile(e.target.value)} placeholder="Dockerfile" />
             </Field>
             <div className="sm:col-span-2 xl:col-span-4">
               <Button type="submit" variant="primary" icon={busy === 'build' ? Loader2 : Hammer} disabled={busy !== null || !repositoryId || docker?.available === false}>
-                {busy === 'build' ? 'Building image… this can take a minute' : 'Build image'}
+                {busy === 'build' ? 'Building…' : 'Build image'}
               </Button>
             </div>
           </form>
@@ -137,7 +135,7 @@ export default function Images() {
           <EmptyState
             icon={Package}
             title="No Docker images yet"
-            text="Run a pipeline that reaches the Docker stage, or build an image locally. Every image is recorded with its build and push status."
+            text="Run a pipeline with a Docker stage or build an image locally."
           />
         </Card>
       ) : (
@@ -150,22 +148,18 @@ export default function Images() {
                   <div className="min-w-0">
                     <p className="break-all text-sm font-semibold text-ink">{img.full_name}</p>
                     <p className="mt-1 text-[11px] text-muted">
-                      {img.repository_full_name || 'Local image'} · {img.source === 'pipeline' ? 'GitHub Actions pipeline' : 'Local Docker build'} · {fmtDate(img.created_at)} ({timeAgo(img.created_at)})
+                      {img.repository_full_name || 'Local image'} · {fmtDate(img.created_at, false)} ({timeAgo(img.created_at)})
                     </p>
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
                       <StatusPill status={img.build_status} />
                       <StatusPill status={img.push_status} />
                       {img.registry ? <Badge tone="neutral">{img.registry}</Badge> : null}
                       {img.size_bytes ? <Badge tone="neutral">{fmtBytes(img.size_bytes)}</Badge> : null}
-                      {Array.isArray(img.tags) && img.tags.length > 0 ? <Badge tone="neutral">tags: {img.tags.join(', ')}</Badge> : null}
-                      {img.build_status === 'success' && !img.deployable ? <Badge tone="warning">Not deployable yet</Badge> : null}
                     </div>
-                    <div className="mt-2 space-y-1 text-[10px] text-muted">
-                      <p className="break-all font-mono">Image ID: {img.image_id || '—'}</p>
-                      <p>Size: {img.size_bytes ? fmtBytes(img.size_bytes) : '—'}</p>
-                      <p className="break-all font-mono">Tags: {Array.isArray(img.tags) && img.tags.length > 0 ? img.tags.join(', ') : '—'}</p>
-                      <p className="break-all font-mono">Digest: {img.digest || '—'}</p>
-                    </div>
+                    <p className="mt-2 break-all font-mono text-[10px] text-muted">
+                      {Array.isArray(img.tags) && img.tags.length > 0 ? `tags: ${img.tags.join(', ')}` : 'no tags'}
+                      {img.digest ? ` · ${img.digest.slice(0, 19)}…` : ''}
+                    </p>
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 lg:shrink-0">

@@ -275,7 +275,6 @@ export default function Deployments() {
       <PageHead
         eyebrow="Docker Compose"
         title="Deployments"
-        subtitle="Deploy the full Docker Compose project with the verified published images, or deploy one image. Every deployment runs on local Docker Desktop."
         actions={
           <>
             <Button
@@ -305,28 +304,15 @@ export default function Deployments() {
       />
 
       <DockerNotice docker={docker} action="Docker Compose deployment, restart, stop and redeploy actions" />
-      {!hasDeployableImage && imageData && !formOpen && !projectOpen ? (
-        <InfoNote tone="warn" className="mb-5">
-          Single image deployment is disabled because no deployable Docker image exists. Deploy Project also stays disabled until every application image is verified on Docker Hub.
-        </InfoNote>
-      ) : null}
       {actionError ? <ErrorBanner message={actionError} className="mb-5" /> : null}
       {actionNote ? <div className="mb-5 rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700">{actionNote}</div> : null}
 
       {projectOpen ? (
         <Card className="mb-5">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <p className="text-sm font-bold text-ink">Deploy Project with Docker Compose</p>
-              <p className="mt-1 text-xs text-muted">
-                DevFlow reads the repository docker-compose.yml. Build services are replaced with the published Docker Hub images at the exact commit SHA. Service dependencies, ports, volumes, networks, environment names and health checks are kept.
-              </p>
-            </div>
-            <Badge tone="neutral">Local Docker Desktop</Badge>
-          </div>
+          <p className="text-sm font-bold text-ink">Deploy Project with Docker Compose</p>
 
           <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Field label="Repository" hint="Only repositories with a docker-compose.yml and published images can deploy.">
+            <Field label="Repository">
               <select
                 className="input"
                 value={projectRepoId}
@@ -345,8 +331,8 @@ export default function Deployments() {
               </select>
             </Field>
             <div className="flex items-end gap-2">
-              <Button variant="soft" icon={planLoading ? Loader2 : RefreshCw} onClick={() => fetchPlan(projectRepoId)} disabled={!projectRepoId || planLoading || busy !== null}>
-                {planLoading ? 'Reading compose file…' : 'Refresh plan'}
+            <Button variant="soft" icon={planLoading ? Loader2 : RefreshCw} onClick={() => fetchPlan(projectRepoId)} disabled={!projectRepoId || planLoading || busy !== null}>
+                {planLoading ? 'Reading…' : 'Refresh plan'}
               </Button>
             </div>
           </div>
@@ -423,7 +409,6 @@ export default function Deployments() {
               {(plan.services || []).some((s) => (s.ports || []).some((p) => p.host)) ? (
                 <div>
                   <p className="text-xs font-bold text-ink">Host ports</p>
-                  <p className="mt-1 text-[11px] text-muted">DevFlow keeps every container port. You can change a conflicting host port here. DevFlow checks the new ports before deployment.</p>
                   <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
                     {(plan.services || []).flatMap((s) =>
                       (s.ports || []).filter((p) => p.host).map((p) => {
@@ -446,7 +431,7 @@ export default function Deployments() {
                   </div>
                   <div className="mt-3">
                     <Button variant="outline" size="sm" icon={planLoading ? Loader2 : RefreshCw} onClick={() => fetchPlan(projectRepoId, portOverrides)} disabled={planLoading || busy !== null}>
-                      {planLoading ? 'Checking ports…' : 'Apply port changes and recheck'}
+                      {planLoading ? 'Checking…' : 'Apply and recheck'}
                     </Button>
                   </div>
                 </div>
@@ -454,8 +439,7 @@ export default function Deployments() {
 
               {plan.envVars?.length ? (
                 <div>
-                  <p className="text-xs font-bold text-ink">Runtime environment variables</p>
-                  <p className="mt-1 text-[11px] text-muted">Required variables come from the compose file. Saved values are encrypted and never shown again. Leave a field empty to keep its saved value.</p>
+                  <p className="text-xs font-bold text-ink">Environment variables</p>
                   <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
                     {plan.envVars.map((v) => (
                       <Field
@@ -480,9 +464,7 @@ export default function Deployments() {
                     </Button>
                   </div>
                 </div>
-              ) : (
-                <p className="text-[11px] text-muted">This compose file has no runtime variable inputs.</p>
-              )}
+              ) : null}
 
               {missingRequired.length > 0 ? (
                 <InfoNote tone="warn">Enter values for required variables before deploying: {missingRequired.join(', ')}.</InfoNote>
@@ -502,9 +484,6 @@ export default function Deployments() {
                 >
                   {busy === 'project-deploy' ? 'Deploying project with Docker Compose…' : 'Deploy Project'}
                 </Button>
-                {!plan.canDeploy ? (
-                  <p className="mt-2 text-[11px] text-muted">Fix the blockers above to enable deployment. DevFlow never starts a deployment automatically.</p>
-                ) : null}
               </form>
             </div>
           ) : null}
@@ -514,7 +493,6 @@ export default function Deployments() {
       {formOpen ? (
         <Card className="mb-5">
           <p className="text-sm font-bold text-ink">Deploy an image</p>
-          <p className="mt-1 text-xs text-muted">The image must exist in the local Docker Engine. DevFlow writes a compose file in its workspace and runs <span className="font-mono">docker compose up -d</span>.</p>
           <form onSubmit={deploy} className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
             <Field label="Repository">
               <select className="input" value={repositoryId} onChange={(e) => { setRepositoryId(e.target.value); setImageId(''); }} required>
@@ -528,13 +506,13 @@ export default function Deployments() {
                 {repoImages.map((i) => <option key={i.id} value={i.id}>{i.full_name}{i.push_status === 'pushed' ? ' (Docker Hub)' : ' (local)'}</option>)}
               </select>
             </Field>
-            <Field label="Host port" hint="Optional. 4100–4199. DevFlow picks a free port when empty.">
+            <Field label="Host port" hint="Optional · 4100–4199">
               <input className="input" type="number" min="4100" max="4199" value={hostPort} onChange={(e) => setHostPort(e.target.value)} placeholder="auto" />
             </Field>
-            <Field label="App port" hint="Optional. Defaults to the port found in analysis.">
+            <Field label="App port" hint="Optional">
               <input className="input" type="number" min="1" max="65535" value={appPort} onChange={(e) => setAppPort(e.target.value)} placeholder="auto" />
             </Field>
-            <Field label="Health path" hint="HTTP path used by health checks.">
+            <Field label="Health path" hint="HTTP path">
               <input className="input" value={healthPath} onChange={(e) => setHealthPath(e.target.value)} placeholder="/" />
             </Field>
             <div className="sm:col-span-2 xl:col-span-5">

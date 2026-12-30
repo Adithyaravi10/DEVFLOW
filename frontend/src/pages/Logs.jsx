@@ -4,15 +4,15 @@ import { ChevronDown, ChevronUp, FileText, Filter, RefreshCw, ScrollText, TestTu
 import { useApi } from '../hooks/useApi';
 import { useLiveReload } from '../hooks/useSocket';
 import { Badge, Button, Card, EmptyState, ErrorBanner, IconTile, LoadingBlock, PageHead, StatusPill } from '../components/ui';
-import { fmtDate, timeAgo } from '../lib/format';
+import { timeAgo } from '../lib/format';
 
 const TYPE_OPTIONS = [
   { value: 'all', label: 'All sources' },
-  { value: 'build', label: 'Build logs' },
-  { value: 'test', label: 'Test logs' },
-  { value: 'pipeline', label: 'CI/CD pipeline logs' },
-  { value: 'docker', label: 'Docker image logs' },
-  { value: 'deployment', label: 'Deployment logs' },
+  { value: 'build', label: 'Build' },
+  { value: 'test', label: 'Test' },
+  { value: 'pipeline', label: 'Pipeline' },
+  { value: 'docker', label: 'Docker' },
+  { value: 'deployment', label: 'Deployment' },
 ];
 
 const STATUS_OPTIONS = [
@@ -49,7 +49,7 @@ function LogEntry({ entry, defaultOpen }) {
               <Badge tone="neutral">{entry.source}</Badge>
               <StatusPill status={entry.status} />
             </div>
-            <p className="mt-1 text-[11px] text-muted">{entry.subtitle} · {fmtDate(entry.timestamp)} ({timeAgo(entry.timestamp)})</p>
+            <p className="mt-1 text-[11px] text-muted">{entry.subtitle} · {timeAgo(entry.timestamp)}</p>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -118,8 +118,7 @@ export default function Logs() {
     <div>
       <PageHead
         eyebrow="Observability"
-        title="Logs & history"
-        subtitle="CI/CD execution logs, build and test output, Docker image logs and deployment logs in one timeline."
+        title="Logs"
         actions={<Button variant="soft" icon={RefreshCw} onClick={reload}>Refresh</Button>}
       />
 
@@ -157,8 +156,8 @@ export default function Logs() {
         <Card>
           <EmptyState
             icon={ScrollText}
-            title="No logs match these filters"
-            text="Logs appear after a pipeline run or a deployment completes. Try clearing the filters, or run a pipeline to create logs."
+            title="No logs match"
+            text="Try clearing the filters."
           />
         </Card>
       ) : (

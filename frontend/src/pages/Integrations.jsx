@@ -187,18 +187,13 @@ export default function Integrations() {
 
   return (
     <div>
-      <PageHead
-        eyebrow="Integrations"
-        title="Connected tools"
-        subtitle="Data from UptimeRobot and SonarQube is read live from their APIs. Docker Hub shows your registry repositories, tags and image metadata. DevFlow internal health checks stay separate."
-      />
+      <PageHead eyebrow="Integrations" title="Connected tools" />
 
       <div className="space-y-5">
         {/* UptimeRobot */}
         <Card>
           <SectionHeader
             title="UptimeRobot monitors"
-            subtitle="External uptime checks from UptimeRobot API v3"
             action={
               <div className="flex items-center gap-2">
                 {urConfigured ? <Badge tone="success" dot>Configured</Badge> : <Badge tone="neutral" dot>Not configured</Badge>}
@@ -214,18 +209,17 @@ export default function Integrations() {
             <NotConfigured
               icon={Activity}
               title="UptimeRobot is not configured"
-              text="Add a UptimeRobot API key on the Settings page to see your external monitors here. DevFlow reads monitors only when you open this page or click Refresh."
+              text="Add an API key in Settings to see monitors."
             />
           ) : urLoading && !urData ? (
             <LoadingBlock label="Loading UptimeRobot monitors…" />
           ) : urError ? (
             <ErrorBanner message={urError} onRetry={reloadUr} />
           ) : monitors.length === 0 ? (
-            <EmptyState icon={Activity} title="No monitors found" text="This UptimeRobot account has no monitors yet. Create one in UptimeRobot, then refresh this page." />
+            <EmptyState icon={Activity} title="No monitors found" />
           ) : (
             <>
               {urActionError ? <ErrorBanner message={urActionError} className="mb-4" /> : null}
-              <p className="mb-3 text-[11px] text-muted">{urData?.total ?? monitors.length} monitor(s) · read from UptimeRobot API v3</p>
               <div className="space-y-2.5">
                 {monitors.map((m) => (
                   <div key={m.id} className="rounded-2xl border border-line bg-paper-warm p-3.5">
@@ -275,7 +269,6 @@ export default function Integrations() {
         <Card>
           <SectionHeader
             title="SonarQube projects"
-            subtitle="Code quality from the SonarQube Community Build Web API"
             action={
               <div className="flex items-center gap-2">
                 {sqConfigured ? <Badge tone="success" dot>Configured</Badge> : <Badge tone="neutral" dot>Not configured</Badge>}
@@ -291,22 +284,17 @@ export default function Integrations() {
             <NotConfigured
               icon={ShieldCheck}
               title="SonarQube is not configured"
-              text="Add your SonarQube server URL and user token on the Settings page. Local servers such as http://localhost:9000 are supported."
+              text="Add a server URL and token in Settings."
             />
           ) : sqLoading && !sqData ? (
             <LoadingBlock label="Loading SonarQube projects…" />
           ) : sqError ? (
             <ErrorBanner message={sqError} onRetry={reloadSq} />
           ) : projects.length === 0 ? (
-            <EmptyState
-              icon={ShieldCheck}
-              title="No analyzed projects found"
-              text="SonarQube returned no analyzed projects for this token. Run a SonarQube analysis on a project first, then refresh this page."
-            />
+            <EmptyState icon={ShieldCheck} title="No analyzed projects found" />
           ) : (
             <>
               {sqActionError ? <ErrorBanner message={sqActionError} className="mb-4" /> : null}
-              <p className="mb-3 text-[11px] text-muted">{sqData?.total ?? projects.length} project(s) · the numbers come from the latest real SonarQube analysis</p>
               <div className="space-y-2.5">
                 {projects.map((p) => (
                   <div key={p.key} className="rounded-2xl border border-line bg-paper-warm p-3.5">
@@ -328,7 +316,7 @@ export default function Integrations() {
                       <div className="mt-4 space-y-4">
                         {!sqDetail.metrics?.analyzed ? (
                           <InfoNote tone="warn">
-                            {sqDetail.metrics?.message || 'No SonarQube analysis exists for this project yet.'} DevFlow does not show quality numbers until a real analysis exists.
+                            {sqDetail.metrics?.message || 'No SonarQube analysis exists for this project yet.'}
                           </InfoNote>
                         ) : (
                           <>
@@ -355,7 +343,7 @@ export default function Integrations() {
                             Open issues <span className="font-normal text-muted">({sqDetail.issues?.total ?? 0})</span>
                           </p>
                           {sqDetail.issues?.issues?.length ? (
-                            <ul className="thin-scroll max-h-[280px] space-y-2 overflow-y-auto pr-0.5">
+                            <ul className="thin-scroll max-h-[300px] space-y-2 overflow-y-auto pr-0.5">
                               {sqDetail.issues.issues.map((issue) => {
                                 const sevTone = ['BLOCKER', 'CRITICAL'].includes(issue.severity) ? 'danger' : issue.severity === 'MAJOR' ? 'warning' : 'neutral';
                                 const Icon = issue.type === 'BUG' ? Bug : issue.type === 'VULNERABILITY' ? ShieldAlert : AlertTriangle;
@@ -377,7 +365,7 @@ export default function Integrations() {
                               })}
                             </ul>
                           ) : (
-                            <p className="rounded-xl border border-line bg-white px-3 py-3 text-[11px] text-muted">No open issues returned for this project.</p>
+                            <p className="rounded-xl border border-line bg-white px-3 py-3 text-[11px] text-muted">No open issues.</p>
                           )}
                         </div>
                       </div>
@@ -393,7 +381,6 @@ export default function Integrations() {
         <Card>
           <SectionHeader
             title="Docker Hub registry"
-            subtitle="Authenticated repositories, tags and image metadata"
             action={
               <div className="flex items-center gap-2">
                 {hubConfigured ? <Badge tone="success" dot>Configured</Badge> : <Badge tone="neutral" dot>Not configured</Badge>}
@@ -409,20 +396,17 @@ export default function Integrations() {
             <NotConfigured
               icon={CloudUpload}
               title="Docker Hub is not configured"
-              text="Add your Docker Hub username and access token on the Settings page to view your registry repositories and tags here."
+              text="Add Docker Hub credentials in Settings."
             />
           ) : hubLoading && !hubData ? (
             <LoadingBlock label="Loading Docker Hub repositories…" />
           ) : hubError ? (
             <ErrorBanner message={hubError} onRetry={reloadHub} />
           ) : repositories.length === 0 ? (
-            <EmptyState icon={CloudUpload} title="No repositories found" text="This Docker Hub account has no repositories yet. Push an image, then refresh this page." />
+            <EmptyState icon={CloudUpload} title="No repositories found" />
           ) : (
             <>
               {hubActionError ? <ErrorBanner message={hubActionError} className="mb-4" /> : null}
-              <p className="mb-3 text-[11px] text-muted">
-                Registry: <span className="font-mono">{hubData?.registry || 'registry-1.docker.io'}</span> · account <span className="font-semibold text-ink-soft">{hubData?.account}</span> · {hubData?.total ?? repositories.length} repository(ies)
-              </p>
               <div className="space-y-2.5">
                 {repositories.map((repo) => (
                   <div key={repo.fullName} className="rounded-2xl border border-line bg-paper-warm p-3.5">

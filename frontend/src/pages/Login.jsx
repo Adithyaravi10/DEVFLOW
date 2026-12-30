@@ -33,7 +33,7 @@ export default function Login() {
   if (loading) {
     return (
       <div className="mx-auto max-w-md pt-10">
-        <Card><div className="py-10 text-center text-sm text-muted">Checking admin session…</div></Card>
+        <Card><div className="py-10 text-center text-sm text-muted">Checking session…</div></Card>
       </div>
     );
   }
@@ -41,13 +41,13 @@ export default function Login() {
   if (admin) {
     return (
       <div className="mx-auto max-w-md">
-        <PageHead eyebrow="Administrator" title="Admin session" subtitle="You are signed in as the DevFlow administrator." />
+        <PageHead eyebrow="Administrator" title="Signed in" />
         <Card>
           <div className="flex items-center gap-3">
             <IconTile icon={ShieldCheck} tone="brand" />
             <div className="min-w-0">
               <p className="text-sm font-bold text-ink">Admin access is active</p>
-              <p className="mt-0.5 text-[11px] text-muted">{localOpen ? 'Local development mode.' : 'Protected by a signed HttpOnly session cookie.'}</p>
+              <p className="mt-0.5 text-[11px] text-muted">{localOpen ? 'Local development mode.' : 'Protected session.'}</p>
             </div>
           </div>
           <div className="mt-5 flex flex-wrap gap-2">
@@ -55,7 +55,7 @@ export default function Login() {
               <Button variant="dark" icon={ArrowRight}>Continue</Button>
             </Link>
             <Link to="/settings">
-              <Button variant="soft" icon={KeyRound}>Open settings</Button>
+              <Button variant="soft" icon={KeyRound}>Settings</Button>
             </Link>
             {!localOpen ? (
               <Button variant="outline" icon={LogOut} onClick={() => logout()}>Sign out</Button>
@@ -68,28 +68,24 @@ export default function Login() {
 
   return (
     <div className="mx-auto max-w-md">
-      <PageHead
-        eyebrow="Admin access"
-        title="Administrator login"
-        subtitle="Public visitors can view the dashboard, repositories, pipelines and monitoring. Sign in to manage integrations, settings and actions."
-      />
+      <PageHead eyebrow="Admin access" title="Admin login" />
       <Card>
         <div className="mb-5 flex items-center gap-3">
           <IconTile icon={LockKeyhole} tone="brand" />
           <div className="min-w-0">
             <p className="text-sm font-bold text-ink">DevFlow administrator</p>
-            <p className="mt-0.5 text-[11px] text-muted">{hosted ? 'Hosted mode · read-only public view' : 'Local server'}</p>
+            <p className="mt-0.5 text-[11px] text-muted">{hosted ? 'Hosted mode' : 'Local server'}</p>
           </div>
         </div>
 
         {!authConfigured ? (
           <InfoNote tone="warn">
-            Admin login is not configured on this server. Set ADMIN_PASSWORD_HASH and SESSION_SECRET in the backend environment, then restart or redeploy.
+            Admin login is not configured. Set ADMIN_PASSWORD_HASH and SESSION_SECRET on the server.
           </InfoNote>
         ) : (
           <form onSubmit={submit} className="space-y-4">
             {error ? <ErrorBanner message={error} /> : null}
-            <Field label="Admin password" hint="Only the administrator can change settings, integrations and deployments.">
+            <Field label="Admin password">
               <input
                 className="input"
                 type="password"
@@ -101,14 +97,13 @@ export default function Login() {
               />
             </Field>
             <Button type="submit" variant="dark" icon={busy ? Loader2 : ArrowRight} disabled={busy || !password}>
-              {busy ? 'Signing in…' : 'Sign in as admin'}
+              {busy ? 'Signing in…' : 'Sign in'}
             </Button>
           </form>
         )}
 
-        <p className="mt-5 text-[11px] leading-relaxed text-muted">
-          Sessions use a signed HttpOnly cookie. The cookie is Secure in production and same-site only. Return to the public{' '}
-          <Link to="/" className="font-bold text-brand-600 underline underline-offset-2">dashboard</Link>.
+        <p className="mt-5 text-[11px] text-muted">
+          <Link to="/" className="font-semibold text-brand-600">Back to dashboard</Link>
         </p>
       </Card>
     </div>

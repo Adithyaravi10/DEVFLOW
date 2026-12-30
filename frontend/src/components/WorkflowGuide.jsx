@@ -6,23 +6,23 @@ import { Button, ErrorBanner, IconTile, SectionHeader } from './ui';
 const STEPS = [
   {
     icon: FileCode2,
-    title: 'Add the DevFlow workflow file',
-    text: 'Copy .github/workflows/devflow-pipeline.yml (or save it as .github/workflows/devflow.yml) into your repository and push it to the default branch. It must keep the workflow_dispatch trigger. The workflow runs checkout, install, build, test, artifacts and Docker image creation.',
+    title: 'Add the workflow file',
+    text: 'Add .github/workflows/devflow-pipeline.yml to the default branch. Keep the workflow_dispatch trigger.',
   },
   {
     icon: KeyRound,
     title: 'Add Docker Hub secrets',
-    text: 'In GitHub → Settings → Secrets and variables → Actions, add DOCKERHUB_USERNAME and DOCKERHUB_TOKEN. Without them the image is built but not pushed.',
+    text: 'Add DOCKERHUB_USERNAME and DOCKERHUB_TOKEN as repository secrets in GitHub.',
   },
   {
     icon: GitBranch,
-    title: 'Let the GitHub token reach the workflow',
-    text: 'DevFlow needs a GitHub token with the "repo" and "workflow" scopes to read repositories and dispatch workflow runs.',
+    title: 'Use a GitHub token',
+    text: 'DevFlow needs a token with repo and workflow scopes.',
   },
   {
     icon: Rocket,
     title: 'Run the pipeline',
-    text: 'Come back to DevFlow, re-analyze the repository, pick a branch and press Run Pipeline. DevFlow never pushes code to your repository.',
+    text: 'Re-analyze the repository, pick a branch and press Run Pipeline.',
   },
 ];
 
@@ -81,8 +81,8 @@ export function WorkflowGuide({ missing = false, onReanalyzed }) {
   return (
     <div className={missing ? 'rounded-2xl border border-amber-200 bg-[#fffaf2] p-5' : ''}>
       <SectionHeader
-        title={missing ? 'This repository has no DevFlow workflow yet' : 'Prepare your repository for CI/CD'}
-        subtitle={missing ? 'Add .github/workflows/devflow.yml, devflow.yaml or devflow-pipeline.yml with workflow_dispatch to the default branch, then re-analyze.' : 'Four small steps, no code changes from DevFlow.'}
+        title={missing ? 'No DevFlow workflow yet' : 'Add the DevFlow workflow'}
+        subtitle={missing ? 'Add the workflow file to the default branch, then re-analyze.' : undefined}
       />
       {error ? <ErrorBanner message={error} className="mb-3" /> : null}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -104,11 +104,11 @@ export function WorkflowGuide({ missing = false, onReanalyzed }) {
           {copied ? 'Workflow YAML copied' : 'Copy workflow YAML'}
         </Button>
         <Button variant="outline" size="sm" icon={Download} onClick={download} disabled={busy}>
-          Download devflow-pipeline.yml
+          Download
         </Button>
         {missing && onReanalyzed ? (
           <Button variant="soft" size="sm" onClick={onReanalyzed}>
-            I added it — re-analyze
+            Re-analyze
           </Button>
         ) : null}
       </div>

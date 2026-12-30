@@ -2,31 +2,22 @@ import { Link } from 'react-router-dom';
 import { ServerOff } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 
-/** Shown on Docker-dependent pages when the Docker Engine is not reachable. */
-export function DockerNotice({ docker, action = 'Docker image, container and deployment actions' }) {
+/** Shown on Docker-dependent pages in local mode when the Docker Engine is not reachable. */
+export function DockerNotice({ docker, action = 'Docker actions' }) {
   const { admin, hosted } = useAuth();
   if (!docker || docker.available) return null;
-  const isHosted = Boolean(docker.hosted || hosted);
+  if (docker.hosted || hosted) return null;
   return (
-    <div className="mb-6 flex flex-col gap-3 rounded-2xl border border-amber-200 bg-[#fffaf2] px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+    <div className="mb-6 flex flex-col gap-3 rounded-xl border border-line bg-paper-warm px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex items-start gap-3">
-        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] border border-amber-200 bg-white text-amber-700">
-          <ServerOff className="h-4 w-4" />
-        </span>
-        <div>
-          <p className="font-display text-[15px] font-medium leading-tight text-ink">
-            {isHosted ? 'Docker features are unavailable in hosted mode' : 'Docker Engine is not reachable'}
-          </p>
-          <p className="mt-1 text-xs leading-relaxed text-ink-soft">
-            {isHosted
-              ? 'Docker Engine, containers, local builds and compose deployments run only when DevFlow runs on your local machine. The dashboard, repositories and pipelines still work.'
-              : `${docker.reason} ${action} are disabled until Docker is running. GitHub repository and pipeline data still work.`}
-          </p>
-        </div>
+        <ServerOff className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+        <p className="text-xs leading-relaxed text-ink-soft">
+          Docker Engine is not reachable. {action} are disabled. {docker.reason}
+        </p>
       </div>
-      {!isHosted && admin ? (
+      {admin ? (
         <Link to="/settings" className="btn btn-outline btn-sm shrink-0">
-          Check setup
+          Settings
         </Link>
       ) : null}
     </div>
