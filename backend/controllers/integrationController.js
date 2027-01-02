@@ -3,6 +3,7 @@ const groqService = require('../services/groqService');
 const uptimeRobotService = require('../services/uptimeRobotService');
 const sonarQubeService = require('../services/sonarQubeService');
 const dockerHubService = require('../services/dockerHubService');
+const renderService = require('../services/renderService');
 
 /** GET /api/integrations/status – configured flags only; no external API calls. */
 async function status(_req, res) {
@@ -14,6 +15,7 @@ async function status(_req, res) {
       groq: settings.groq,
       uptimerobot: settings.uptimerobot,
       sonarqube: settings.sonarqube,
+      render: settings.render,
     },
   });
 }
@@ -46,6 +48,11 @@ async function verifyDockerHub(_req, res) {
       authenticated: Boolean(account.authenticated),
     },
   });
+}
+
+async function verifyRender(_req, res) {
+  const result = await renderService.verifyConnection();
+  res.json(result);
 }
 
 // --- UptimeRobot ---
@@ -123,6 +130,7 @@ module.exports = {
   verifyUptimeRobot,
   verifySonarQube,
   verifyDockerHub,
+  verifyRender,
   uptimeRobotMonitors,
   uptimeRobotMonitor,
   sonarProjects,

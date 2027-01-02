@@ -1,5 +1,5 @@
 ﻿import { useState } from 'react';
-import { CheckCircle2, CloudUpload, Cpu, ExternalLink, Github, Loader2, Save, ShieldCheck, Sparkles, Activity, Trash2 } from 'lucide-react';
+import { CheckCircle2, CloudUpload, Cpu, ExternalLink, Github, Loader2, Save, ShieldCheck, Sparkles, Activity, Trash2, Rocket } from 'lucide-react';
 import { useApi } from '../hooks/useApi';
 import { get, post, put, remove } from '../services/api';
 import { Badge, Button, Card, ErrorBanner, Field, IconTile, InfoNote, LoadingBlock, MetaRow, PageHead, SectionHeader } from '../components/ui';
@@ -14,6 +14,7 @@ export default function Settings() {
   const [urKey, setUrKey] = useState('');
   const [sqUrl, setSqUrl] = useState('');
   const [sqToken, setSqToken] = useState('');
+  const [renderKey, setRenderKey] = useState('');
   const [remoteName, setRemoteName] = useState('');
   const [remoteHost, setRemoteHost] = useState('');
   const [remotePort, setRemotePort] = useState('');
@@ -31,6 +32,7 @@ export default function Settings() {
   const groq = settings?.groq;
   const uptimerobot = settings?.uptimerobot;
   const sonarqube = settings?.sonarqube;
+  const render = settings?.render;
   const remoteServer = settings?.remoteServer;
 
   const saveGithub = async (e) => {
@@ -219,6 +221,52 @@ export default function Settings() {
       setNote('Stored SonarQube settings removed.');
     } catch (err) {
       setActionError(err?.response?.data?.error?.message || 'Could not remove SonarQube settings.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const saveRender = async (e) => {
+    e.preventDefault();
+    setBusy('render');
+    setActionError(null);
+    setNote(null);
+    try {
+      const res = await put('/settings/render', { apiKey: renderKey.trim() });
+      setData((prev) => ({ ...prev, settings: res.settings }));
+      setRenderKey('');
+      setNote(`Render API key verified (${res.connection?.owners || 0} workspace(s) found). It is stored encrypted on the backend.`);
+    } catch (err) {
+      setActionError(err?.response?.data?.error?.message || 'Could not save Render API key.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const clearRender = async () => {
+    setBusy('render-remove');
+    setActionError(null);
+    setNote(null);
+    try {
+      const res = await remove('/settings/render');
+      setData((prev) => ({ ...prev, settings: res.settings }));
+      setNote('Stored Render API key removed.');
+    } catch (err) {
+      setActionError(err?.response?.data?.error?.message || 'Could not remove Render API key.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const verifyRender = async () => {
+    setBusy('render-verify');
+    setActionError(null);
+    setNote(null);
+    try {
+      const res = await post('/integrations/render/verify');
+      setNote(`Render connection verified (${res.owners || 0} workspace(s) found).`);
+    } catch (err) {
+      setActionError(err?.response?.data?.error?.message || 'Could not verify Render API key.');
     } finally {
       setBusy(null);
     }
@@ -623,6 +671,45 @@ export default function Settings() {
             </div>
           ) : null}
         </Card>
+        <Card>
+          <SectionHeader
+            title="Render"
+            action={render?.configured ? <Badge tone="success" dot>Configured</Badge> : <Badge tone="neutral" dot>Not configured</Badge>}
+          />
+          <div className="flex items-center gap-3 rounded-2xl bg-lav-50 p-4">
+            <IconTile icon={Rocket} tone={render?.configured ? 'brand' : 'lav'} />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-bold text-ink">{render?.configured ? 'Render API key configured' : 'No Render API key'}</p>
+              <p className="mt-0.5 text-[11px] text-muted">
+                {render?.configured
+                  ? render.source === 'env' ? 'From environment (RENDER_API_KEY).' : 'Saved encrypted.'
+                  : 'Add a Render API key for free web service deployments.'}
+              </p>
+            </div>
+            {render?.keyMasked ? <span className="font-mono text-[11px] text-ink-soft">{render.keyMasked}</span> : null}
+          </div>
+          <form onSubmit={saveRender} className="mt-4 space-y-3">
+            <Field label="Render API key" hint="Create one in the Render dashboard (Account Settings -> API Keys).">
+              <input className="input" type="password" value={renderKey} onChange={(e) => setRenderKey(e.target.value)} placeholder="rnd_..." autoComplete="off" spellCheck="false" />
+            </Field>
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" variant="dark" icon={busy === 'render' ? Loader2 : Save} disabled={busy !== null || renderKey.trim().length < 8}>
+                {busy === 'render' ? 'Verifying with Render...' : 'Save and verify'}
+              </Button>
+              {render?.configured ? (
+                <Button variant="outline" icon={busy === 'render-remove' ? Loader2 : Trash2} onClick={clearRender} disabled={busy !== null}>
+                  Remove
+                </Button>
+              ) : null}
+              {render?.configured ? (
+                <Button variant="soft" icon={busy === 'render-verify' ? Loader2 : CheckCircle2} onClick={verifyRender} disabled={busy !== null}>
+                  {busy === 'render-verify' ? 'Checking...' : 'Verify'}
+                </Button>
+              ) : null}
+            </div>
+          </form>
+        </Card>
+
         <Card>
           <SectionHeader
             title="Docker Engine"

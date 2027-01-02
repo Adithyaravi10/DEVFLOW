@@ -5,6 +5,7 @@ const remoteServerService = require('../services/remoteServerService');
 const groqService = require('../services/groqService');
 const uptimeRobotService = require('../services/uptimeRobotService');
 const sonarQubeService = require('../services/sonarQubeService');
+const renderService = require('../services/renderService');
 const { validateSonarQubeUrl } = require('../utils/urlValidation');
 const { normalizeDockerHubUsername } = require('../utils/dockerHubNaming');
 const { badRequest } = require('../utils/errors');
@@ -130,6 +131,28 @@ async function removeSonarQube(_req, res) {
   res.json({ settings: await settingsService.getPublicSettings() });
 }
 
+// --- Render ---
+
+async function updateRender(req, res) {
+  const apiKey = String(req.body.apiKey || '').trim();
+  if (apiKey.length < 8) throw badRequest('Enter a valid Render API key');
+  const connection = await renderService.verifyConnection({ apiKey });
+  await settingsService.saveRenderApiKey(apiKey);
+  res.json({ settings: await settingsService.getPublicSettings(), connection });
+}
+
+async function removeRender(_req, res) {
+  await settingsService.removeRenderApiKey();
+  res.json({ settings: await settingsService.getPublicSettings() });
+}
+
+async function testRender(_req, res) {
+  const { apiKey } = await settingsService.getRenderApiKey();
+  if (!apiKey) throw badRequest('Render is not configured. Add an API key on the Settings page.');
+  const connection = await renderService.verifyConnection({ apiKey });
+  res.json({ connection });
+}
+
 
 // --- Remote Deployment Server ---
 
@@ -191,6 +214,9 @@ module.exports = {
   testRemoteServer,
   checkRemoteDocker,
   removeRemoteServer,
+  updateRender,
+  removeRender,
+  testRender,
 };
 
 

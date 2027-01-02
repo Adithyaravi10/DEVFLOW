@@ -20,6 +20,7 @@ const integrationController = require('../controllers/integrationController');
 const groqController = require('../controllers/groqController');
 const authController = require('../controllers/authController');
 const composeSimulationController = require('../controllers/composeSimulationController');
+const renderController = require('../controllers/renderController');
 
 const router = express.Router();
 const h = asyncHandler;
@@ -267,6 +268,29 @@ router.post('/deployments/:id/redeploy', validate({ params: idParam }), h(deploy
 router.post('/deployments/:id/rollback', validate({ params: idParam }), h(deploymentController.rollback));
 router.get('/deployments/:id/logs', validate({ params: idParam }), h(deploymentController.logs));
 
+// --- Render deployments (Docker image to Render free web service) ---
+router.post(
+  '/render/deployments',
+  validate({
+    body: z.object({
+      name: z.string().trim().min(1).max(100),
+      image: z.string().trim().min(3).max(300),
+      region: z.string().trim().max(40).optional(),
+      healthCheckPath: z.string().trim().startsWith('/').max(100).optional(),
+      startCommand: z.string().trim().max(500).optional(),
+      envVars: z.array(z.object({ key: z.string().trim().min(1).max(100), value: z.string().max(10000) })).optional(),
+    }),
+  }),
+  h(renderController.createService)
+);
+const renderIdParam = z.object({ id: z.string().trim().min(1).max(100) });
+router.get('/render/services/:id', validate({ params: renderIdParam }), h(renderController.getService));
+router.post('/render/services/:id/deploys', validate({ params: renderIdParam }), h(renderController.deploy));
+router.get('/render/services/:id/deploys', validate({ params: renderIdParam }), h(renderController.listDeploys));
+router.get('/render/services/:id/deploys/:deployId', validate({ params: renderIdParam.extend({ deployId: z.string().trim().min(1).max(100) }) }), h(renderController.getDeploy));
+router.get('/render/services/:id/logs', validate({ params: renderIdParam }), h(renderController.getLogs));
+router.delete('/render/services/:id', validate({ params: renderIdParam }), h(renderController.deleteService));
+
 // --- Monitoring (checks) ---
 router.post('/monitoring/deployments/:id/check', validate({ params: idParam }), h(monitoringController.checkOne));
 
@@ -358,6 +382,15 @@ router.post('/settings/remote-server/test', h(settingsController.testRemoteServe
 router.post('/settings/remote-server/docker-check', h(settingsController.checkRemoteDocker));
 router.delete('/settings/remote-server', h(settingsController.removeRemoteServer));
 
+// --- Render ---
+router.put(
+  '/settings/render',
+  validate({ body: z.object({ apiKey: z.string().trim().min(8).max(400) }) }),
+  h(settingsController.updateRender)
+);
+router.delete('/settings/render', h(settingsController.removeRender));
+router.post('/settings/render/test', h(settingsController.testRender));
+
 // --- Integrations ---
 const hubNameParam = z.object({ name: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/, 'Invalid Docker Hub repository name') });
 const hubTagParam = hubNameParam.extend({ tag: z.string().regex(/^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/, 'Invalid Docker Hub tag') });
@@ -381,6 +414,7 @@ router.post('/integrations/groq/verify', h(integrationController.verifyGroq));
 router.post('/integrations/uptimerobot/verify', h(integrationController.verifyUptimeRobot));
 router.post('/integrations/sonarqube/verify', h(integrationController.verifySonarQube));
 router.post('/integrations/dockerhub/verify', h(integrationController.verifyDockerHub));
+router.post('/integrations/render/verify', h(integrationController.verifyRender));
 
 const uptimeQuery = z.object({
   limit: z.coerce.number().int().min(1).max(50).optional(),

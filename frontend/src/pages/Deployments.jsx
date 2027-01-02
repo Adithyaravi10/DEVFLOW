@@ -35,6 +35,17 @@ export default function Deployments() {
   const [openLogs, setOpenLogs] = useState({});
   const [liveLogs, setLiveLogs] = useState({});
 
+  // Render deployment target state
+  const [renderOpen, setRenderOpen] = useState(false);
+  const [renderName, setRenderName] = useState('');
+  const [renderImage, setRenderImage] = useState('');
+  const [renderRegion, setRenderRegion] = useState('oregon');
+  const [renderHealthPath, setRenderHealthPath] = useState('/');
+  const [renderBusy, setRenderBusy] = useState(false);
+  const [renderError, setRenderError] = useState(null);
+  const [renderNote, setRenderNote] = useState(null);
+  const [renderService, setRenderService] = useState(null);
+
   // Deploy Project state
   const [projectRepoId, setProjectRepoId] = useState('');
   const [planData, setPlanData] = useState(null);
@@ -181,6 +192,42 @@ export default function Deployments() {
     }
   };
 
+  const deployToRender = async (e) => {
+    e.preventDefault();
+    if (!renderName.trim() || !renderImage.trim()) return;
+    setRenderBusy(true);
+    setRenderError(null);
+    setRenderNote(null);
+    try {
+      const res = await post('/render/deployments', {
+        name: renderName.trim(),
+        image: renderImage.trim(),
+        region: renderRegion,
+        healthCheckPath: renderHealthPath || '/',
+      });
+      setRenderService(res.service || null);
+      setRenderNote(`Render service created: ${res.service?.name || renderName}. Initial deploy triggered.`);
+    } catch (err) {
+      setRenderError(err?.response?.data?.error?.message || 'Render deployment failed.');
+    } finally {
+      setRenderBusy(false);
+    }
+  };
+
+  const refreshRenderService = async () => {
+    if (!renderService?.id) return;
+    setRenderBusy(true);
+    setRenderError(null);
+    try {
+      const res = await get(`/render/services/${renderService.id}`);
+      setRenderService(res.service || renderService);
+    } catch (err) {
+      setRenderError(err?.response?.data?.error?.message || 'Could not refresh Render service.');
+    } finally {
+      setRenderBusy(false);
+    }
+  };
+
   const stopDeployment = async (dep) => {
     setBusy(`stop-${dep.id}`);
     setActionError(null);
@@ -315,11 +362,24 @@ export default function Deployments() {
               onClick={() => {
                 setFormOpen((v) => !v);
                 setProjectOpen(false);
+                setRenderOpen(false);
               }}
               disabled={!hasDeployableImage}
               title={!hasDeployableImage ? 'No deployable Docker image exists yet' : 'Deploy a single image'}
             >
               {formOpen ? 'Close' : 'Single image'}
+            </Button>
+            <Button
+              variant={renderOpen ? 'soft' : 'outline'}
+              icon={renderOpen ? X : Rocket}
+              onClick={() => {
+                setRenderOpen((v) => !v);
+                setFormOpen(false);
+                setProjectOpen(false);
+                setSimulationOpen(false);
+              }}
+            >
+              {renderOpen ? 'Close Render' : 'Render target'}
             </Button>
           </>
         }
@@ -553,6 +613,55 @@ export default function Deployments() {
               ) : null}
             </div>
           </form>
+        </Card>
+      ) : null}
+
+      {renderOpen ? (
+        <Card className="mb-5">
+          <p className="text-sm font-bold text-ink">Deploy an image to Render (free web service)</p>
+          <form onSubmit={deployToRender} className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <Field label="Service name">
+              <input className="input" value={renderName} onChange={(e) => setRenderName(e.target.value)} placeholder="devflow-app" required />
+            </Field>
+            <Field label="Docker image" hint="Docker Hub image, e.g. adithya/app:latest">
+              <input className="input" value={renderImage} onChange={(e) => setRenderImage(e.target.value)} placeholder="docker.io/adithya/app:latest" required />
+            </Field>
+            <Field label="Region">
+              <select className="input" value={renderRegion} onChange={(e) => setRenderRegion(e.target.value)}>
+                <option value="oregon">Oregon</option>
+                <option value="ohio">Ohio</option>
+                <option value="virginia">Virginia</option>
+                <option value="frankfurt">Frankfurt</option>
+                <option value="singapore">Singapore</option>
+              </select>
+            </Field>
+            <Field label="Health path">
+              <input className="input" value={renderHealthPath} onChange={(e) => setRenderHealthPath(e.target.value)} placeholder="/" />
+            </Field>
+            <div className="sm:col-span-2 xl:col-span-4">
+              <Button type="submit" variant="primary" icon={renderBusy ? Loader2 : Rocket} disabled={renderBusy || !renderName.trim() || !renderImage.trim()}>
+                {renderBusy ? 'Creating Render service...' : 'Create free Render service'}
+              </Button>
+            </div>
+          </form>
+          {renderError ? <ErrorBanner message={renderError} className="mt-4" /> : null}
+          {renderNote ? <div className="mt-4 rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700">{renderNote}</div> : null}
+          {renderService ? (
+            <div className="mt-4 rounded-2xl bg-lav-50 p-4 text-xs">
+              <p className="font-bold text-ink">{renderService.name}</p>
+              <p className="mt-1 text-muted">ID: {renderService.id}</p>
+              {renderService.url ? (
+                <a href={renderService.url} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 font-bold text-brand-600 hover:text-brand-700">
+                  {renderService.url} <ExternalLink className="h-3 w-3" />
+                </a>
+              ) : null}
+              <div className="mt-3">
+                <Button variant="outline" size="sm" icon={renderBusy ? Loader2 : RefreshCw} onClick={refreshRenderService} disabled={renderBusy}>
+                  Refresh status
+                </Button>
+              </div>
+            </div>
+          ) : null}
         </Card>
       ) : null}
 

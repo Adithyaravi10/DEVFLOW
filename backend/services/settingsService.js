@@ -12,6 +12,7 @@ const SETTING_KEYS = {
   UPTIMEROBOT_API_KEY: 'uptimerobot_api_key',
   SONARQUBE_URL: 'sonarqube_url',
   SONARQUBE_TOKEN: 'sonarqube_token',
+  RENDER_API_KEY: 'render_api_key',
   REMOTE_SERVER_NAME: 'remote_server_name',
   REMOTE_SERVER_HOST: 'remote_server_host',
   REMOTE_SERVER_PORT: 'remote_server_port',
@@ -160,6 +161,22 @@ async function removeSonarQubeConfig() {
 }
 
 
+// --- Render ---
+
+async function saveRenderApiKey(apiKey) {
+  await setSetting(SETTING_KEYS.RENDER_API_KEY, apiKey ? encryptSecret(apiKey) : null);
+}
+
+async function getRenderApiKey() {
+  const key = await readSecret(SETTING_KEYS.RENDER_API_KEY, process.env.RENDER_API_KEY);
+  return { apiKey: key.value, source: key.source };
+}
+
+async function removeRenderApiKey() {
+  await setSetting(SETTING_KEYS.RENDER_API_KEY, null);
+}
+
+
 // --- Remote Deployment Server ---
 
 async function saveRemoteServerConfig({
@@ -225,6 +242,7 @@ async function getPublicSettings() {
   const groq = await getGroqConfig();
   const uptimerobot = await getUptimeRobotKey();
   const sonarqube = await getSonarQubeConfig();
+  const render = await getRenderApiKey();
   const remoteServer = await getPublicRemoteServerConfig();
   return {
     github: {
@@ -257,6 +275,11 @@ async function getPublicSettings() {
       url: sonarqube.url || null,
       tokenMasked: maskSecret(sonarqube.token),
     },
+    render: {
+      configured: Boolean(render.apiKey),
+      source: render.source,
+      keyMasked: maskSecret(render.apiKey),
+    },
   };
 }
 
@@ -278,6 +301,9 @@ module.exports = {
   saveSonarQubeConfig,
   getSonarQubeConfig,
   removeSonarQubeConfig,
+  saveRenderApiKey,
+  getRenderApiKey,
+  removeRenderApiKey,
   saveRemoteServerConfig,
   getRemoteServerConfig,
   getPublicRemoteServerConfig,
