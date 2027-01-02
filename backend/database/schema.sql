@@ -110,6 +110,11 @@ CREATE TABLE IF NOT EXISTS docker_images (
   build_status TEXT NOT NULL DEFAULT 'pending',
   push_status TEXT NOT NULL DEFAULT 'not_pushed',
   tags JSONB NOT NULL DEFAULT '[]'::jsonb,
+  publish_run_id BIGINT,
+  publish_status TEXT NOT NULL DEFAULT 'not_published',
+  publish_url TEXT,
+  publish_error TEXT,
+  publish_synced_at TIMESTAMPTZ,
   logs TEXT,
   pushed_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -118,6 +123,13 @@ CREATE TABLE IF NOT EXISTS docker_images (
 
 -- Additive migration for databases created before Docker Hub tags were stored.
 ALTER TABLE docker_images ADD COLUMN IF NOT EXISTS tags JSONB NOT NULL DEFAULT '[]'::jsonb;
+
+-- Additive migration for GitHub Actions hosted image publishing.
+ALTER TABLE docker_images ADD COLUMN IF NOT EXISTS publish_run_id BIGINT;
+ALTER TABLE docker_images ADD COLUMN IF NOT EXISTS publish_status TEXT NOT NULL DEFAULT 'not_published';
+ALTER TABLE docker_images ADD COLUMN IF NOT EXISTS publish_url TEXT;
+ALTER TABLE docker_images ADD COLUMN IF NOT EXISTS publish_error TEXT;
+ALTER TABLE docker_images ADD COLUMN IF NOT EXISTS publish_synced_at TIMESTAMPTZ;
 
 CREATE TABLE IF NOT EXISTS deployments (
   id SERIAL PRIMARY KEY,

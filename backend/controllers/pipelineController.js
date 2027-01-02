@@ -4,6 +4,8 @@ const publishService = require('../services/publishService');
 const github = require('../services/githubService');
 const { AppError, notFound, badRequest } = require('../utils/errors');
 const { emit } = require('../services/realtime');
+const { isHosted } = require('../utils/runtime');
+const hostedPublishService = require('../services/hostedPublishService');
 
 async function run(req, res) {
   const id = Number(res.locals.params.id);
@@ -90,6 +92,13 @@ async function get(req, res) {
   } catch {
     // Keep cached data if GitHub is temporarily unavailable.
   }
+  if (isHosted()) {
+    try {
+      await hostedPublishService.refreshStalePublishImages({ pipelineRunId: id });
+    } catch {
+      // Keep cached data if GitHub is temporarily unavailable.
+    }
+  }
   const pipeline = await pipelineService.getRunWithDetails(id);
   res.json({ pipeline: req.isAdmin ? pipeline : publicPipeline(pipeline) });
 }
@@ -131,10 +140,15 @@ async function importFromGithub(req, res) {
   });
 }
 
-/** Build and push all application images of a run to Docker Hub (commit SHA and latest tags). */
+/**
+ * Publish the run images to Docker Hub.
+ * Local mode uses Docker Engine. Hosted mode dispatches the DevFlow Docker Publish workflow.
+ */
 async function publish(req, res) {
   const id = Number(res.locals.params.id);
-  const result = await publishService.publishPipelineImages(id);
+  const result = isHosted()
+    ? await hostedPublishService.publishPipelineImages(id)
+    : await publishService.publishPipelineImages(id);
   res.json({ pipeline: await pipelineService.getRunWithDetails(id), publish: result });
 }
 

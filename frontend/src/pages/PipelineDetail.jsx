@@ -111,7 +111,10 @@ export default function PipelineDetail() {
   });
 
   useEffect(() => {
-    if (!pipeline || pipeline.status === 'completed') return undefined;
+    if (!pipeline) return undefined;
+    const images = pipeline.images || [];
+    const publishRunning = images.some((img) => img.publish_status === 'pending' || img.publish_status === 'running');
+    if (pipeline.status === 'completed' && !publishRunning) return undefined;
     const t = setInterval(reload, 8000);
     return () => clearInterval(t);
   }, [pipeline, reload]);
@@ -203,7 +206,9 @@ export default function PipelineDetail() {
     try {
       const res = await post(`/pipelines/${id}/publish`, {}, { timeout: 20 * 60 * 1000 });
       const result = res.publish;
-      if (result?.ok) {
+      if (result?.ok && result.hosted) {
+        setActionNote(`Publish started on GitHub Actions${result.workflowRunId ? ` · run #${result.workflowRunId}` : ''}. Status updates automatically.`);
+      } else if (result?.ok) {
         setActionNote(`Pushed ${result.images.length} image(s) to Docker Hub.`);
       } else {
         setActionError(`Some images were not pushed: ${(result?.failed || []).join(', ') || 'check the image logs'}.`);
@@ -226,18 +231,27 @@ export default function PipelineDetail() {
   const isFailure = ['failure', 'timed_out', 'startup_failure'].includes(st);
   const isCancelled = st === 'cancelled';
   const images = pipeline.images || [];
-  const publishActive = images.some((img) => img.build_status === 'building' || img.push_status === 'pushing');
+  const publishActive = images.some(
+    (img) =>
+      img.build_status === 'building' ||
+      img.push_status === 'pushing' ||
+      img.publish_status === 'pending' ||
+      img.publish_status === 'running'
+  );
   const publishBusy = publishing || publishActive;
   const builtCount = images.filter((img) => img.build_status === 'success').length;
   const pushedCount = images.filter((img) => img.push_status === 'pushed').length;
+  const publishFailedCount = images.filter((img) => img.publish_status === 'failed').length;
   const allPushed = images.length > 0 && pushedCount === images.length;
   const publishSubtitle = publishBusy
     ? `Publishing · ${pushedCount}/${images.length} pushed`
-    : allPushed
-      ? `Published to Docker Hub · ${images.length} image(s)`
-      : images.length
-        ? 'Built by the pipeline. Publish to Docker Hub before deployment.'
-        : undefined;
+    : publishFailedCount > 0
+      ? `Publish failed · ${publishFailedCount} image(s)`
+      : allPushed
+        ? `Published to Docker Hub · ${images.length} image(s)`
+        : images.length
+          ? 'Built by the pipeline. Publish to Docker Hub before deployment.'
+          : undefined;
 
   return (
     <div>
@@ -427,8 +441,24 @@ export default function PipelineDetail() {
                         {img.build_status === 'success' ? 'Build success' : img.build_status === 'failed' ? 'Build failed' : 'Building'}
                       </Badge>
                       <StatusPill status={img.push_status} />
+                      {img.publish_status && img.publish_status !== 'not_published' ? (
+                        <StatusPill status={img.publish_status} pulse={img.publish_status === 'pending' || img.publish_status === 'running'} />
+                      ) : null}
                       {img.registry ? <Badge tone="neutral">{img.registry}</Badge> : null}
                     </div>
+                    {img.publish_run_id ? (
+                      <p className="mt-2 text-[11px] text-muted">
+                        GitHub Actions run #{img.publish_run_id}
+                        {img.publish_url ? (
+                          <a href={img.publish_url} target="_blank" rel="noreferrer" className="ml-2 inline-flex items-center gap-1 font-semibold text-brand-600 hover:text-brand-700">
+                            Open workflow <ExternalLink className="h-3 w-3" />
+                          </a>
+                        ) : null}
+                      </p>
+                    ) : null}
+                    {img.publish_error ? (
+                      <p className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">{img.publish_error}</p>
+                    ) : null}
                     <p className="mt-2 break-all font-mono text-[10px] text-muted">
                       {img.size_bytes ? fmtBytes(img.size_bytes) : '—'}
                       {Array.isArray(img.tags) && img.tags.length > 0 ? ` · tags: ${img.tags.join(', ')}` : ''}

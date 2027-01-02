@@ -169,6 +169,19 @@ router.post(
   }),
   h(imageController.build)
 );
+router.post(
+  '/images/publish',
+  validate({
+    body: z.object({
+      repositoryId: z.coerce.number().int().positive(),
+      branch: z.string().trim().min(1).max(200).optional(),
+      tag: z.string().trim().min(1).max(64).optional(),
+      dockerfile: z.string().trim().min(1).max(200).optional(),
+      context: z.string().trim().min(1).max(200).optional(),
+    }),
+  }),
+  h(imageController.publish)
+);
 router.post('/images/:id/push', validate({ params: idParam }), h(imageController.push));
 router.delete('/images/:id', validate({ params: idParam }), h(imageController.remove));
 

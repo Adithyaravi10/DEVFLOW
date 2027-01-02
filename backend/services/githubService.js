@@ -231,19 +231,23 @@ async function detectDevflowWorkflow(owner, repo, branch, workflowFiles = null) 
 }
 
 /** Trigger a workflow_dispatch run on the given ref (branch). */
-async function triggerWorkflowDispatch({ owner, repo, workflowFile, ref }) {
+async function triggerWorkflowDispatch({ owner, repo, workflowFile, ref, inputs }) {
   const octokit = await createClient();
   if (!ref) throw badRequest('Select a branch before running the pipeline');
   const workflowId = workflowUtils.workflowFileName(workflowFile);
   try {
     // return_run_details makes GitHub include the created workflow run in the response.
-    const { data } = await octokit.rest.actions.createWorkflowDispatch({
+    const payload = {
       owner,
       repo,
       workflow_id: workflowId,
       ref,
       return_run_details: true,
-    });
+    };
+    if (inputs && typeof inputs === 'object' && Object.keys(inputs).length > 0) {
+      payload.inputs = inputs;
+    }
+    const { data } = await octokit.rest.actions.createWorkflowDispatch(payload);
     const runId = data && (data.workflow_run_id || (data.workflow_run && data.workflow_run.id));
     if (runId) {
       return {
@@ -302,6 +306,53 @@ async function rerunWorkflowRun({ owner, repo, runId }) {
       throw new AppError(404, 'Workflow run not found on GitHub, or your GitHub token has no access to it.');
     }
     throw mapGithubError(err, 'Workflow rerun');
+  }
+}
+
+/** List the names of GitHub Actions repository secrets. Secret values are never returned by GitHub. */
+async function listRepoSecretNames({ owner, repo }) {
+  const octokit = await createClient();
+  try {
+    const { data } = await octokit.rest.actions.listRepoSecrets({ owner, repo, per_page: 100 });
+    return (data.secrets || []).map((secret) => secret.name).filter(Boolean);
+  } catch (err) {
+    if (err.status === 403) {
+      throw new AppError(
+        403,
+        'GitHub refused access to the repository secrets. The GitHub token needs repository admin access (classic token: "repo" scope; fine-grained token: Actions secrets read permission) to check DOCKERHUB_USERNAME and DOCKERHUB_TOKEN.'
+      );
+    }
+    if (err.status === 404) {
+      throw new AppError(404, 'Repository not found, or your GitHub token has no access to its secrets.');
+    }
+    throw mapGithubError(err, 'Repository secrets');
+  }
+}
+
+/** Create or update a file in a repository. Returns the commit SHA. */
+async function createOrUpdateFileContents({ owner, repo, path, content, message, branch }) {
+  const octokit = await createClient();
+  try {
+    const { data } = await octokit.rest.repos.createOrUpdateFileContents({
+      owner,
+      repo,
+      path,
+      message: message || `Add ${path}`,
+      content: Buffer.from(String(content || ''), 'utf8').toString('base64'),
+      ...(branch ? { branch } : {}),
+    });
+    return data && data.commit ? data.commit.sha : null;
+  } catch (err) {
+    if (err.status === 403) {
+      throw new AppError(
+        403,
+        `GitHub refused to write ${path}. The GitHub token needs Contents write and Workflow permission for this repository. Alternatively add the workflow file by hand from docs/docker-publish-workflow.yml.`
+      );
+    }
+    if (err.status === 404) {
+      throw new AppError(404, `Could not write ${path}: repository or branch not found, or the token has no write access.`);
+    }
+    throw mapGithubError(err, 'Repository file');
   }
 }
 
@@ -401,6 +452,8 @@ module.exports = {
   inspectDevflowWorkflow,
   detectDevflowWorkflow,
   triggerWorkflowDispatch,
+  listRepoSecretNames,
+  createOrUpdateFileContents,
   listWorkflowRuns,
   getWorkflowRun,
   rerunWorkflowRun,

@@ -7,8 +7,16 @@ const { prepareWorkspace } = require('../services/workspaceService');
 const { AppError, badRequest, notFound } = require('../utils/errors');
 const { emit } = require('../services/realtime');
 const { addNotification } = require('../services/pipelineService');
+const hostedPublish = require('../services/hostedPublishService');
+const { isHosted } = require('../utils/runtime');
 
 async function list(_req, res) {
+  // On serverless hosting there is no background timer. Refresh active publishes during the request.
+  try {
+    await hostedPublish.refreshStalePublishImages({ limit: 10 });
+  } catch {
+    // Keep the stored status when GitHub is temporarily unavailable.
+  }
   const { rows } = await query(
     `SELECT di.*, r.full_name AS repository_full_name, pr.html_url AS pipeline_url
      FROM docker_images di
@@ -27,6 +35,12 @@ async function build(req, res) {
   if (!repo) throw notFound('Repository not connected');
   const dockerStatus = await docker.getDockerStatus();
   if (!dockerStatus.available) {
+    if (isHosted()) {
+      throw new AppError(
+        400,
+        'Local Docker is not available in hosted mode. Use "Publish with GitHub Actions" to build and push the image to Docker Hub.'
+      );
+    }
     throw new AppError(503, dockerStatus.reason, { docker: dockerStatus });
   }
 
@@ -85,11 +99,33 @@ async function build(req, res) {
   }
 }
 
+/** Dispatch the DevFlow Docker Publish workflow on GitHub Actions (hosted mode). */
+async function publish(req, res) {
+  if (!isHosted()) {
+    throw badRequest('GitHub Actions image publishing is available in hosted mode. Use Build locally and Push to Docker Hub in local mode.');
+  }
+  const { repositoryId, branch, tag, dockerfile, context } = req.body;
+  const result = await hostedPublish.dispatchHostedPublish({
+    repositoryId: Number(repositoryId),
+    branch,
+    tag,
+    dockerfile,
+    context,
+  });
+  res.status(202).json({ publish: result, image: result.image });
+}
+
 /** Push an image to Docker Hub using credentials stored on the backend. */
 async function push(req, res) {
   const id = Number(res.locals.params.id);
   const image = (await query('SELECT * FROM docker_images WHERE id = $1', [id])).rows[0];
   if (!image) throw notFound('Docker image not found');
+  if (image.source === 'github-actions') {
+    throw badRequest('This image is published by GitHub Actions. Use "Publish with GitHub Actions" to publish a new tag.');
+  }
+  if (isHosted()) {
+    throw badRequest('Local Docker push is not available in hosted mode. Use "Publish with GitHub Actions" instead.');
+  }
   const hub = await settingsService.getDockerhubCredentials();
   if (!hub.username || !hub.token) throw badRequest('Docker Hub credentials are not configured. Add them on the Settings page.');
   if (!image.full_name.startsWith(`${hub.username}/`)) {
@@ -151,4 +187,4 @@ async function remove(req, res) {
   res.json({ id, deleted: true });
 }
 
-module.exports = { list, build, push, remove };
+module.exports = { list, build, publish, push, remove };
