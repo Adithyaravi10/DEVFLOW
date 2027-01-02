@@ -12,6 +12,7 @@ const github = require('./githubService');
 const settingsService = require('./settingsService');
 const { emit } = require('./realtime');
 const { AppError, badRequest, notFound } = require('../utils/errors');
+const { normalizeDockerHubUsername, dockerImageBaseName } = require('../utils/dockerHubNaming');
 const {
   DOCKER_PUBLISH_WORKFLOW_PATH,
   DOCKER_PUBLISH_WORKFLOW_NAME,
@@ -132,7 +133,7 @@ async function dispatchHostedPublish({ repositoryId, branch, tag, dockerfile, co
   if (!hub.username || !hub.token) {
     throw badRequest('Docker Hub credentials are not configured. Add them on the Settings page.');
   }
-  const username = String(hub.username).toLowerCase();
+  const username = normalizeDockerHubUsername(hub.username);
 
   const dockerfilePath = String(dockerfile || (repo.analysis && repo.analysis.dockerfilePath) || 'Dockerfile').trim() || 'Dockerfile';
   const contextPath = String(context || '.').trim() || '.';
@@ -145,7 +146,7 @@ async function dispatchHostedPublish({ repositoryId, branch, tag, dockerfile, co
   await ensurePublishWorkflow(repo, safeBranch);
   await checkDockerHubSecrets(repo.owner, repo.name);
 
-  const imageName = `${username}/${slug(repo.name)}`;
+  const imageName = dockerImageBaseName(username, repo.name);
   const tagValue = safeTag(tag);
   const fullName = `${imageName}:${tagValue}`;
   const tags = tagValue === 'latest' ? ['latest'] : [tagValue, 'latest'];

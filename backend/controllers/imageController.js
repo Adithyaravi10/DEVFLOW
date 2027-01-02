@@ -9,6 +9,7 @@ const { emit } = require('../services/realtime');
 const { addNotification } = require('../services/pipelineService');
 const hostedPublish = require('../services/hostedPublishService');
 const { isHosted } = require('../utils/runtime');
+const { normalizeDockerHubUsername, dockerImageBaseName } = require('../utils/dockerHubNaming');
 
 async function list(_req, res) {
   // On serverless hosting there is no background timer. Refresh active publishes during the request.
@@ -46,7 +47,7 @@ async function build(req, res) {
 
   const ref = branch || repo.selected_branch || repo.default_branch;
   const hub = await settingsService.getDockerhubCredentials();
-  const imageBase = hub.username ? `${hub.username}/${repo.name.toLowerCase()}` : `devflow/${repo.name.toLowerCase()}`;
+  const imageBase = dockerImageBaseName(hub.username, repo.name);
   const safeTag = String(tag || 'local').replace(/[^A-Za-z0-9_.-]/g, '-').slice(0, 64);
   const fullName = `${imageBase}:${safeTag}`;
 
@@ -128,8 +129,9 @@ async function push(req, res) {
   }
   const hub = await settingsService.getDockerhubCredentials();
   if (!hub.username || !hub.token) throw badRequest('Docker Hub credentials are not configured. Add them on the Settings page.');
-  if (!image.full_name.startsWith(`${hub.username}/`)) {
-    throw badRequest(`Image name "${image.full_name}" does not start with the Docker Hub user "${hub.username}".`);
+  const username = normalizeDockerHubUsername(hub.username);
+  if (!String(image.full_name || '').toLowerCase().startsWith(`${username}/`)) {
+    throw badRequest(`Image name "${image.full_name}" does not start with the Docker Hub user "${username}".`);
   }
   const result = await docker.pushImage(image.full_name);
   const safeLogs = docker.sanitizeSecret(result.logs, hub.token);
@@ -138,9 +140,9 @@ async function push(req, res) {
     const colon = image.full_name.lastIndexOf(':');
     const repoAndUser = colon > image.full_name.lastIndexOf('/') ? image.full_name.slice(0, colon) : image.full_name;
     const tag = colon > image.full_name.lastIndexOf('/') ? image.full_name.slice(colon + 1) : 'latest';
-    const repository = repoAndUser.slice(hub.username.length + 1);
+    const repository = repoAndUser.slice(username.length + 1);
     verification = await docker.verifyDockerHubTag({
-      username: hub.username,
+      username,
       token: hub.token,
       repository,
       tag,

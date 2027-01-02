@@ -5,6 +5,7 @@ const groqService = require('../services/groqService');
 const uptimeRobotService = require('../services/uptimeRobotService');
 const sonarQubeService = require('../services/sonarQubeService');
 const { validateSonarQubeUrl } = require('../utils/urlValidation');
+const { normalizeDockerHubUsername } = require('../utils/dockerHubNaming');
 const { badRequest } = require('../utils/errors');
 
 async function get(_req, res) {
@@ -40,9 +41,10 @@ async function removeGithub(_req, res) {
 }
 
 async function updateDockerhub(req, res) {
-  const username = String(req.body.username || '').trim();
+  const username = normalizeDockerHubUsername(req.body.username);
   const token = String(req.body.token || '').trim();
   if (!username || !token) throw badRequest('Docker Hub username and access token are both required');
+  if (/[\s/]/.test(username)) throw badRequest('Enter a Docker Hub username without spaces or slashes');
   await settingsService.saveDockerhubCredentials(username, token);
   res.json({ settings: await settingsService.getPublicSettings() });
 }

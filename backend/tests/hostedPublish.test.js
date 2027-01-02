@@ -21,6 +21,7 @@ const pipelineService = require('../services/pipelineService');
 const hostedPublish = require('../services/hostedPublishService');
 const { AppError } = require('../utils/errors');
 const { DOCKER_PUBLISH_WORKFLOW, DOCKER_PUBLISH_WORKFLOW_PATH, DOCKER_PUBLISH_WORKFLOW_NAME } = require('../utils/dockerPublishWorkflow');
+const { normalizeDockerHubUsername, dockerImageRepoName, dockerImageBaseName } = require('../utils/dockerHubNaming');
 
 const TOKEN = 'dckr_pat_super_secret_token';
 const SHA = 'a'.repeat(40);
@@ -218,6 +219,39 @@ describe('hosted Docker image publishing', () => {
     });
     expect(JSON.stringify(dispatchCall)).not.toContain(TOKEN);
     expect(JSON.stringify(result)).not.toContain(TOKEN);
+  });
+
+  test('normalizes an uppercase Docker Hub username consistently in image names', async () => {
+    settingsService.getDockerhubCredentials.mockResolvedValue({ username: '  AdithyaRavi10 ', token: TOKEN });
+
+    const result = await hostedPublish.dispatchHostedPublish({ repositoryId: 5, tag: 'v1' });
+
+    expect(result.image.image_name).toBe('adithyaravi10/rentx-ai');
+    expect(result.image.full_name).toBe('adithyaravi10/rentx-ai:v1');
+    expect(github.triggerWorkflowDispatch.mock.calls[0][0].inputs.image_name).toBe('adithyaravi10/rentx-ai');
+    expect(github.triggerWorkflowDispatch.mock.calls[0][0].inputs.image_name.startsWith('adithyaravi10/')).toBe(true);
+  });
+
+  test('workflow normalizes the Docker Hub secret username before the namespace check', () => {
+    // The old error "Image name must start with the Docker Hub user" happened when the
+    // secret had uppercase letters or spaces, because only the image name was lowercased.
+    expect(DOCKER_PUBLISH_WORKFLOW).toContain(
+      "DOCKERHUB_USER=$(printf '%s' \"\${DOCKERHUB_USERNAME}\" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+    );
+    expect(DOCKER_PUBLISH_WORKFLOW).toContain('"\${DOCKERHUB_USER}"/*) ;;');
+    expect(DOCKER_PUBLISH_WORKFLOW).toContain('echo "username=\${DOCKERHUB_USER}" >> "$GITHUB_OUTPUT"');
+    expect(DOCKER_PUBLISH_WORKFLOW).toContain('username: \${{ steps.meta.outputs.username }}');
+    expect(DOCKER_PUBLISH_WORKFLOW).not.toContain('"\${DOCKERHUB_USERNAME}"/*) ;;');
+  });
+
+  test('username and image namespace rules are consistent for local and hosted builds', () => {
+    expect(normalizeDockerHubUsername('  AdithyaRavi10  ')).toBe('adithyaravi10');
+    expect(normalizeDockerHubUsername('')).toBeNull();
+    expect(dockerImageRepoName('RENTX-AI')).toBe('rentx-ai');
+    expect(dockerImageRepoName('My App!!')).toBe('my-app');
+    expect(dockerImageRepoName('')).toBe('image');
+    expect(dockerImageBaseName('Adithya', 'RENTX-AI')).toBe('adithya/rentx-ai');
+    expect(dockerImageBaseName(null, 'RENTX-AI')).toBe('devflow/rentx-ai');
   });
 
   test('auto-installs the workflow when it is missing on the default branch', async () => {

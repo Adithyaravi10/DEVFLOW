@@ -140,6 +140,38 @@ describe('settingsService credential storage', () => {
 });
 
 describe('settings endpoints', () => {
+  test('PUT /api/settings/dockerhub normalizes the username and never returns the token', async () => {
+    const HUB_TOKEN = 'dckr_pat_secret_1234567890abcdef';
+    const res = await request(app)
+      .put('/api/settings/dockerhub')
+      .send({ username: '  AdithyaRavi10  ', token: HUB_TOKEN });
+
+    expect(res.status).toBe(200);
+    expect(store.get('dockerhub_username')).toBe('adithyaravi10');
+    expect(store.get('dockerhub_token')).not.toContain(HUB_TOKEN);
+    expect(res.body.settings.dockerhub).toMatchObject({
+      configured: true,
+      username: 'adithyaravi10',
+    });
+    expect(res.body.settings.dockerhub.tokenMasked).not.toBe(HUB_TOKEN);
+    expect(JSON.stringify(res.body)).not.toContain(HUB_TOKEN);
+
+    process.env.DOCKERHUB_USERNAME = ' AdithyaRavi10 ';
+    expect(await settingsService.getDockerhubCredentials()).toMatchObject({ username: 'adithyaravi10' });
+    delete process.env.DOCKERHUB_USERNAME;
+  });
+
+  test('PUT /api/settings/dockerhub rejects a username with spaces or slashes', async () => {
+    const token = 'dckr_pat_secret_1234567890abcdef';
+    const slash = await request(app)
+      .put('/api/settings/dockerhub')
+      .send({ username: 'adithya/repo', token });
+    expect(slash.status).toBe(400);
+    expect(slash.body.error.message).toMatch(/without spaces or slashes/);
+    expect(store.has('dockerhub_username')).toBe(false);
+    expect(JSON.stringify(slash.body)).not.toContain(token);
+  });
+
   test('PUT /api/settings/groq verifies, stores encrypted values and masks the response', async () => {
     const res = await request(app)
       .put('/api/settings/groq')

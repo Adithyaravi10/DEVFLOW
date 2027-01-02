@@ -87,6 +87,10 @@ describe('integration status and verify routes', () => {
     expect(hub.status).toBe(200);
     expect(hub.body.account.username).toBe('adithya');
 
+    // The old GET path is not a real route. The UI uses POST /integrations/dockerhub/verify.
+    const oldGet = await request(app).get('/api/integrations/dockerhub');
+    expect(oldGet.status).toBe(404);
+
     uptimeRobotService.verifyConnection.mockRejectedValue(new AppError(401, 'UptimeRobot rejected the API key.'));
     const bad = await request(app).post('/api/integrations/uptimerobot/verify');
     expect(bad.status).toBe(401);
@@ -211,6 +215,42 @@ describe('integration data routes', () => {
     const badKey = await request(app).get('/api/integrations/sonarqube/projects/bad%20key/metrics');
     expect(badKey.status).toBe(400);
     expect(sonarQubeService.getProjectMetrics).toHaveBeenCalledTimes(1);
+  });
+
+  test('POST /api/integrations/dockerhub/verify returns only safe account fields', async () => {
+    dockerHubService.getAccountInfo.mockResolvedValue({
+      account: {
+        username: 'adithya',
+        fullName: 'Adithya Ravi',
+        email: 'private@example.com',
+        registry: 'registry-1.docker.io',
+        authenticated: true,
+        token: 'dckr_pat_should_not_leak',
+      },
+      token: 'dckr_pat_should_not_leak',
+    });
+
+    const res = await request(app).post('/api/integrations/dockerhub/verify');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      connected: true,
+      account: {
+        username: 'adithya',
+        fullName: 'Adithya Ravi',
+        registry: 'registry-1.docker.io',
+        authenticated: true,
+      },
+    });
+    expect(JSON.stringify(res.body)).not.toContain('dckr_pat');
+    expect(JSON.stringify(res.body)).not.toContain('private@example.com');
+    expect(dockerHubService.getAccountInfo).toHaveBeenCalledWith();
+
+    dockerHubService.getAccountInfo.mockRejectedValue(
+      new AppError(401, 'Docker Hub rejected the credentials. Check the username and access token on the Settings page.')
+    );
+    const bad = await request(app).post('/api/integrations/dockerhub/verify');
+    expect(bad.status).toBe(401);
+    expect(bad.body.error.message).toMatch(/rejected the credentials/);
   });
 
   test('Docker Hub routes validate names and tags and return registry data', async () => {

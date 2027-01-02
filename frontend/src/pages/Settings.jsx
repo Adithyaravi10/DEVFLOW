@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { CheckCircle2, CloudUpload, Cpu, ExternalLink, Github, Loader2, Save, ShieldCheck, Sparkles, Activity, Trash2 } from 'lucide-react';
 import { useApi } from '../hooks/useApi';
-import { get, put, remove } from '../services/api';
+import { get, post, put, remove } from '../services/api';
 import { Badge, Button, Card, ErrorBanner, Field, IconTile, InfoNote, LoadingBlock, MetaRow, PageHead, SectionHeader } from '../components/ui';
 
 export default function Settings() {
@@ -98,7 +98,7 @@ export default function Settings() {
     setActionError(null);
     setNote(null);
     try {
-      const res = await get('/integrations/dockerhub');
+      const res = await post('/integrations/dockerhub/verify');
       const account = res.account || {};
       setNote(`Docker Hub connection verified as ${account.username}. Registry: ${account.registry || 'registry-1.docker.io'}${account.fullName ? ` · ${account.fullName}` : ''}.`);
     } catch (err) {

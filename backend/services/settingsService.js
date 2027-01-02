@@ -1,5 +1,6 @@
 const { query } = require('../database/pool');
 const { encryptSecret, decryptSecret, maskSecret } = require('../utils/crypto');
+const { normalizeDockerHubUsername } = require('../utils/dockerHubNaming');
 
 const SETTING_KEYS = {
   GITHUB_TOKEN: 'github_token',
@@ -67,12 +68,13 @@ async function getGithubToken() {
 }
 
 async function saveDockerhubCredentials(username, token) {
-  await setSetting(SETTING_KEYS.DOCKERHUB_USERNAME, username || null);
+  await setSetting(SETTING_KEYS.DOCKERHUB_USERNAME, normalizeDockerHubUsername(username));
   await setSetting(SETTING_KEYS.DOCKERHUB_TOKEN, token ? encryptSecret(token) : null);
 }
 
 async function getDockerhubCredentials() {
-  const username = (await getSetting(SETTING_KEYS.DOCKERHUB_USERNAME)) || process.env.DOCKERHUB_USERNAME || null;
+  const rawUsername = (await getSetting(SETTING_KEYS.DOCKERHUB_USERNAME)) || process.env.DOCKERHUB_USERNAME || null;
+  const username = normalizeDockerHubUsername(rawUsername);
   const storedToken = await getSetting(SETTING_KEYS.DOCKERHUB_TOKEN);
   let token = process.env.DOCKERHUB_TOKEN || null;
   if (storedToken) {
