@@ -1,4 +1,4 @@
-const { query } = require('../database/pool');
+﻿const { query } = require('../database/pool');
 const { encryptSecret, decryptSecret, maskSecret } = require('../utils/crypto');
 const { normalizeDockerHubUsername } = require('../utils/dockerHubNaming');
 
@@ -12,6 +12,12 @@ const SETTING_KEYS = {
   UPTIMEROBOT_API_KEY: 'uptimerobot_api_key',
   SONARQUBE_URL: 'sonarqube_url',
   SONARQUBE_TOKEN: 'sonarqube_token',
+  REMOTE_SERVER_NAME: 'remote_server_name',
+  REMOTE_SERVER_HOST: 'remote_server_host',
+  REMOTE_SERVER_PORT: 'remote_server_port',
+  REMOTE_SERVER_USERNAME: 'remote_server_username',
+  REMOTE_SERVER_PRIVATE_KEY: 'remote_server_private_key',
+  REMOTE_SERVER_FINGERPRINT: 'remote_server_fingerprint',
 };
 
 // A currently supported Groq chat model. It can be changed with GROQ_MODEL or on the Settings page.
@@ -153,6 +159,65 @@ async function removeSonarQubeConfig() {
   await setSetting(SETTING_KEYS.SONARQUBE_TOKEN, null);
 }
 
+
+// --- Remote Deployment Server ---
+
+async function saveRemoteServerConfig({
+  name, host, port, username, privateKey, hostFingerprint
+} = {}) {
+  if (name !== undefined) await setSetting(SETTING_KEYS.REMOTE_SERVER_NAME, name || null);
+  if (host !== undefined) await setSetting(SETTING_KEYS.REMOTE_SERVER_HOST, host || null);
+  if (port !== undefined) await setSetting(SETTING_KEYS.REMOTE_SERVER_PORT, port ? String(port) : null);
+  if (username !== undefined) await setSetting(SETTING_KEYS.REMOTE_SERVER_USERNAME, username || null);
+  if (privateKey !== undefined) {
+    await setSetting(
+      SETTING_KEYS.REMOTE_SERVER_PRIVATE_KEY,
+      privateKey ? encryptSecret(privateKey) : null
+    );
+  }
+  if (hostFingerprint !== undefined) {
+    await setSetting(SETTING_KEYS.REMOTE_SERVER_FINGERPRINT, hostFingerprint || null);
+  }
+}
+
+async function getRemoteServerConfig() {
+  const privateKey = await readSecret(SETTING_KEYS.REMOTE_SERVER_PRIVATE_KEY, null);
+
+  return {
+    name: await getSetting(SETTING_KEYS.REMOTE_SERVER_NAME),
+    host: await getSetting(SETTING_KEYS.REMOTE_SERVER_HOST),
+    port: Number(await getSetting(SETTING_KEYS.REMOTE_SERVER_PORT)) || 22,
+    username: await getSetting(SETTING_KEYS.REMOTE_SERVER_USERNAME),
+    privateKey: privateKey.value,
+    hostFingerprint: await getSetting(SETTING_KEYS.REMOTE_SERVER_FINGERPRINT),
+  };
+}
+
+async function removeRemoteServerConfig() {
+  await Promise.all([
+    setSetting(SETTING_KEYS.REMOTE_SERVER_NAME, null),
+    setSetting(SETTING_KEYS.REMOTE_SERVER_HOST, null),
+    setSetting(SETTING_KEYS.REMOTE_SERVER_PORT, null),
+    setSetting(SETTING_KEYS.REMOTE_SERVER_USERNAME, null),
+    setSetting(SETTING_KEYS.REMOTE_SERVER_PRIVATE_KEY, null),
+    setSetting(SETTING_KEYS.REMOTE_SERVER_FINGERPRINT, null),
+  ]);
+}
+
+async function getPublicRemoteServerConfig() {
+  const config = await getRemoteServerConfig();
+
+  return {
+    configured: Boolean(
+      config.host && config.username && config.privateKey && config.hostFingerprint
+    ),
+    name: config.name,
+    host: config.host,
+    port: config.port,
+    username: config.username,
+    hostFingerprint: config.hostFingerprint,
+  };
+}
 async function getPublicSettings() {
   const { token: ghToken, source: ghSource } = await getGithubToken();
   const githubLogin = (await getSetting(SETTING_KEYS.GITHUB_LOGIN)) || null;
@@ -160,6 +225,7 @@ async function getPublicSettings() {
   const groq = await getGroqConfig();
   const uptimerobot = await getUptimeRobotKey();
   const sonarqube = await getSonarQubeConfig();
+  const remoteServer = await getPublicRemoteServerConfig();
   return {
     github: {
       configured: Boolean(ghToken),
@@ -184,6 +250,7 @@ async function getPublicSettings() {
       source: uptimerobot.source,
       keyMasked: maskSecret(uptimerobot.apiKey),
     },
+    remoteServer: remoteServer,
     sonarqube: {
       configured: Boolean(sonarqube.url && sonarqube.token),
       source: sonarqube.source,
@@ -211,5 +278,14 @@ module.exports = {
   saveSonarQubeConfig,
   getSonarQubeConfig,
   removeSonarQubeConfig,
+  saveRemoteServerConfig,
+  getRemoteServerConfig,
+  getPublicRemoteServerConfig,
+  removeRemoteServerConfig,
   getPublicSettings,
 };
+
+
+
+
+

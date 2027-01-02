@@ -7,7 +7,7 @@ const { notFound } = require('../utils/errors');
 async function list(req, res) {
   const { repositoryId, status, limit } = res.locals.query;
   const deployments = await deploymentService.listDeployments({ repositoryId, status, limit });
-  res.json({ deployments, docker: await require('../services/dockerService').getDockerStatus() });
+  res.json({ deployments, docker: await projectDeployService.getRuntimeDockerStatus() });
 }
 
 async function get(req, res) {

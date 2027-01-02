@@ -1,4 +1,4 @@
-import { useState } from 'react';
+﻿import { useState } from 'react';
 import { CheckCircle2, CloudUpload, Cpu, ExternalLink, Github, Loader2, Save, ShieldCheck, Sparkles, Activity, Trash2 } from 'lucide-react';
 import { useApi } from '../hooks/useApi';
 import { get, post, put, remove } from '../services/api';
@@ -14,6 +14,13 @@ export default function Settings() {
   const [urKey, setUrKey] = useState('');
   const [sqUrl, setSqUrl] = useState('');
   const [sqToken, setSqToken] = useState('');
+  const [remoteName, setRemoteName] = useState('');
+  const [remoteHost, setRemoteHost] = useState('');
+  const [remotePort, setRemotePort] = useState('');
+  const [remoteUsername, setRemoteUsername] = useState('');
+  const [remotePrivateKey, setRemotePrivateKey] = useState('');
+  const [remoteFingerprint, setRemoteFingerprint] = useState('');
+  const [remoteCheck, setRemoteCheck] = useState(null);
   const [busy, setBusy] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [note, setNote] = useState(null);
@@ -24,6 +31,7 @@ export default function Settings() {
   const groq = settings?.groq;
   const uptimerobot = settings?.uptimerobot;
   const sonarqube = settings?.sonarqube;
+  const remoteServer = settings?.remoteServer;
 
   const saveGithub = async (e) => {
     e.preventDefault();
@@ -100,7 +108,7 @@ export default function Settings() {
     try {
       const res = await post('/integrations/dockerhub/verify');
       const account = res.account || {};
-      setNote(`Docker Hub connection verified as ${account.username}. Registry: ${account.registry || 'registry-1.docker.io'}${account.fullName ? ` · ${account.fullName}` : ''}.`);
+      setNote(`Docker Hub connection verified as ${account.username}. Registry: ${account.registry || 'registry-1.docker.io'}${account.fullName ? ` Â· ${account.fullName}` : ''}.`);
     } catch (err) {
       setActionError(err?.response?.data?.error?.message || 'Could not verify Docker Hub credentials.');
     } finally {
@@ -216,7 +224,92 @@ export default function Settings() {
     }
   };
 
-  if (loading && !data) return <Card><LoadingBlock label="Loading settings…" /></Card>;
+  const saveRemoteServer = async (e) => {
+    e.preventDefault();
+    setBusy('remote-save');
+    setActionError(null);
+    setNote(null);
+    setRemoteCheck(null);
+
+    try {
+      const res = await put('/settings/remote-server', {
+        name: remoteName.trim() || remoteServer?.name || '',
+        host: remoteHost.trim() || remoteServer?.host || '',
+        port: Number(remotePort) || remoteServer?.port || 22,
+        username: remoteUsername.trim() || remoteServer?.username || '',
+        privateKey: remotePrivateKey.trim() || undefined,
+        hostFingerprint: remoteFingerprint.trim() || remoteServer?.hostFingerprint || '',
+      });
+
+      setData((prev) => ({ ...prev, settings: res.settings }));
+      setRemotePrivateKey('');
+      setNote('Remote deployment server configuration saved securely.');
+    } catch (err) {
+      setActionError(err?.response?.data?.error?.message || 'Could not save remote server configuration.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const testRemoteServer = async () => {
+    setBusy('remote-test');
+    setActionError(null);
+    setNote(null);
+    setRemoteCheck(null);
+
+    try {
+      const res = await post('/settings/remote-server/test');
+      setRemoteCheck({ type: 'connection', data: res.connection });
+      setNote(res.connection?.message || 'SSH connection verified.');
+    } catch (err) {
+      setActionError(err?.response?.data?.error?.message || 'Remote SSH connection failed.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const checkRemoteDocker = async () => {
+    setBusy('remote-docker');
+    setActionError(null);
+    setNote(null);
+    setRemoteCheck(null);
+
+    try {
+      const res = await post('/settings/remote-server/docker-check');
+      setRemoteCheck({ type: 'docker', data: res.docker });
+      setNote('Remote Docker environment checked.');
+    } catch (err) {
+      setActionError(err?.response?.data?.error?.message || 'Could not check remote Docker.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const clearRemoteServer = async () => {
+    if (!window.confirm('Disconnect and remove the saved remote deployment server configuration?')) return;
+
+    setBusy('remote-remove');
+    setActionError(null);
+    setNote(null);
+    setRemoteCheck(null);
+
+    try {
+      const res = await remove('/settings/remote-server');
+      setData((prev) => ({ ...prev, settings: res.settings }));
+      setRemoteName('');
+      setRemoteHost('');
+      setRemotePort('');
+      setRemoteUsername('');
+      setRemotePrivateKey('');
+      setRemoteFingerprint('');
+      setNote('Remote deployment server configuration removed.');
+    } catch (err) {
+      setActionError(err?.response?.data?.error?.message || 'Could not remove remote server configuration.');
+    } finally {
+      setBusy(null);
+    }
+  };
+  if (loading && !data) return <Card><LoadingBlock label="Loading settingsâ€¦" /></Card>;
   if (error && !data) return <ErrorBanner message={error} onRetry={reload} />;
 
   const docker = data?.docker;
@@ -259,11 +352,11 @@ export default function Settings() {
                 </>
               }
             >
-              <input className="input" type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="ghp_… or github_pat_…" autoComplete="off" spellCheck="false" />
+              <input className="input" type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="ghp_â€¦ or github_pat_â€¦" autoComplete="off" spellCheck="false" />
             </Field>
             <div className="flex flex-wrap gap-2">
               <Button type="submit" variant="dark" icon={busy === 'github' ? Loader2 : Save} disabled={busy !== null || token.trim().length < 20}>
-                {busy === 'github' ? 'Verifying with GitHub…' : 'Save and verify token'}
+                {busy === 'github' ? 'Verifying with GitHubâ€¦' : 'Save and verify token'}
               </Button>
               {github?.source === 'settings' ? (
                 <Button variant="outline" icon={busy === 'github-remove' ? Loader2 : Trash2} onClick={clearGithub} disabled={busy !== null}>
@@ -292,11 +385,11 @@ export default function Settings() {
               <input className="input" value={hubUser} onChange={(e) => setHubUser(e.target.value)} placeholder="your-dockerhub-id" autoComplete="off" />
             </Field>
             <Field label="Access token" hint="Read & Write personal access token.">
-              <input className="input" type="password" value={hubToken} onChange={(e) => setHubToken(e.target.value)} placeholder="dckr_pat_…" autoComplete="off" />
+              <input className="input" type="password" value={hubToken} onChange={(e) => setHubToken(e.target.value)} placeholder="dckr_pat_â€¦" autoComplete="off" />
             </Field>
             <div className="flex flex-wrap gap-2 sm:col-span-2">
               <Button type="submit" variant="dark" icon={busy === 'dockerhub' ? Loader2 : Save} disabled={busy !== null || !hubUser.trim() || hubToken.trim().length < 8}>
-                {busy === 'dockerhub' ? 'Saving…' : 'Save credentials'}
+                {busy === 'dockerhub' ? 'Savingâ€¦' : 'Save credentials'}
               </Button>
               {dockerhub?.configured ? (
                 <Button variant="outline" icon={busy === 'dockerhub-remove' ? Loader2 : Trash2} onClick={clearDockerhub} disabled={busy !== null}>
@@ -305,7 +398,7 @@ export default function Settings() {
               ) : null}
               {dockerhub?.configured ? (
                 <Button variant="soft" icon={busy === 'dockerhub-verify' ? Loader2 : CheckCircle2} onClick={verifyDockerhub} disabled={busy !== null}>
-                  {busy === 'dockerhub-verify' ? 'Checking…' : 'Verify account'}
+                  {busy === 'dockerhub-verify' ? 'Checkingâ€¦' : 'Verify account'}
                 </Button>
               ) : null}
             </div>
@@ -341,14 +434,14 @@ export default function Settings() {
                 </>
               }
             >
-              <input className="input" type="password" value={groqKey} onChange={(e) => setGroqKey(e.target.value)} placeholder="gsk_…" autoComplete="off" spellCheck="false" />
+              <input className="input" type="password" value={groqKey} onChange={(e) => setGroqKey(e.target.value)} placeholder="gsk_â€¦" autoComplete="off" spellCheck="false" />
             </Field>
             <Field label="Model" hint="Leave blank to keep the current model.">
               <input className="input" value={groqModel} onChange={(e) => setGroqModel(e.target.value)} placeholder={groq?.model || groq?.defaultModel || 'llama-3.3-70b-versatile'} autoComplete="off" spellCheck="false" />
             </Field>
             <div className="flex flex-wrap gap-2 sm:col-span-2">
               <Button type="submit" variant="dark" icon={busy === 'groq' ? Loader2 : Save} disabled={busy !== null || (!groqKey.trim() && !groqModel.trim())}>
-                {busy === 'groq' ? 'Verifying with Groq…' : 'Save and verify'}
+                {busy === 'groq' ? 'Verifying with Groqâ€¦' : 'Save and verify'}
               </Button>
               {groq?.source === 'settings' ? (
                 <Button variant="outline" icon={busy === 'groq-remove' ? Loader2 : Trash2} onClick={clearGroq} disabled={busy !== null}>
@@ -388,11 +481,11 @@ export default function Settings() {
                 </>
               }
             >
-              <input className="input" type="password" value={urKey} onChange={(e) => setUrKey(e.target.value)} placeholder="ur… or u…" autoComplete="off" spellCheck="false" />
+              <input className="input" type="password" value={urKey} onChange={(e) => setUrKey(e.target.value)} placeholder="urâ€¦ or uâ€¦" autoComplete="off" spellCheck="false" />
             </Field>
             <div className="flex flex-wrap gap-2">
               <Button type="submit" variant="dark" icon={busy === 'uptimerobot' ? Loader2 : Save} disabled={busy !== null || urKey.trim().length < 8}>
-                {busy === 'uptimerobot' ? 'Verifying with UptimeRobot…' : 'Save and verify'}
+                {busy === 'uptimerobot' ? 'Verifying with UptimeRobotâ€¦' : 'Save and verify'}
               </Button>
               {uptimerobot?.source === 'settings' ? (
                 <Button variant="outline" icon={busy === 'uptimerobot-remove' ? Loader2 : Trash2} onClick={clearUptimeRobot} disabled={busy !== null}>
@@ -425,7 +518,7 @@ export default function Settings() {
               <input className="input" value={sqUrl} onChange={(e) => setSqUrl(e.target.value)} placeholder={sonarqube?.url || 'http://localhost:9000'} autoComplete="off" spellCheck="false" />
             </Field>
             <Field label="User token" hint="Leave blank to keep the saved token.">
-              <input className="input" type="password" value={sqToken} onChange={(e) => setSqToken(e.target.value)} placeholder="squ_…" autoComplete="off" spellCheck="false" />
+              <input className="input" type="password" value={sqToken} onChange={(e) => setSqToken(e.target.value)} placeholder="squ_â€¦" autoComplete="off" spellCheck="false" />
             </Field>
             <div className="flex flex-wrap gap-2 sm:col-span-2">
               <Button
@@ -438,7 +531,7 @@ export default function Settings() {
                   (!sonarqube?.configured && (!sqUrl.trim() || !sqToken.trim()))
                 }
               >
-                {busy === 'sonarqube' ? 'Verifying with SonarQube…' : 'Save and verify'}
+                {busy === 'sonarqube' ? 'Verifying with SonarQubeâ€¦' : 'Save and verify'}
               </Button>
               {sonarqube?.source === 'settings' ? (
                 <Button variant="outline" icon={busy === 'sonarqube-remove' ? Loader2 : Trash2} onClick={clearSonarQube} disabled={busy !== null}>
@@ -449,6 +542,87 @@ export default function Settings() {
           </form>
         </Card>
 
+        <Card>
+          <SectionHeader
+            title="Remote Deployment Server"
+            action={remoteServer?.configured
+              ? <Badge tone="success" dot>Configured</Badge>
+              : <Badge tone="warning" dot>Not configured</Badge>}
+          />
+
+          <div className="flex items-center gap-3 rounded-2xl bg-lav-50 p-4">
+            <IconTile icon={Cpu} tone={remoteServer?.configured ? 'brand' : 'lav'} />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-bold text-ink">
+                {remoteServer?.name || 'Single deployment server'}
+              </p>
+              <p className="mt-0.5 text-[11px] text-muted">
+                Hosted DevFlow connects to this server through verified SSH. Docker runs on the remote server.
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={saveRemoteServer} className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label="Server name">
+              <input className="input" value={remoteName || remoteServer?.name || ''} onChange={(e) => setRemoteName(e.target.value)} placeholder="Production Server" />
+            </Field>
+
+            <Field label="Hostname or public IP">
+              <input className="input" value={remoteHost || remoteServer?.host || ''} onChange={(e) => setRemoteHost(e.target.value)} placeholder="server.example.com" autoComplete="off" spellCheck="false" />
+            </Field>
+
+            <Field label="SSH port">
+              <input className="input" type="number" min="1" max="65535" value={remotePort || String(remoteServer?.port || 22)} onChange={(e) => setRemotePort(e.target.value)} />
+            </Field>
+
+            <Field label="SSH username">
+              <input className="input" value={remoteUsername || remoteServer?.username || ''} onChange={(e) => setRemoteUsername(e.target.value)} placeholder="ubuntu" autoComplete="off" />
+            </Field>
+
+            <Field label="SSH private key" hint="Paste the private key. Leave blank to retain the saved key.">
+              <textarea className="input min-h-28 font-mono text-xs" value={remotePrivateKey} onChange={(e) => setRemotePrivateKey(e.target.value)} placeholder={remoteServer?.configured ? 'Private key already saved securely' : '-----BEGIN OPENSSH PRIVATE KEY-----'} autoComplete="off" spellCheck="false" />
+            </Field>
+
+            <Field label="SSH host fingerprint" hint="SHA256 fingerprint obtained from the server host key.">
+              <input className="input font-mono text-xs" value={remoteFingerprint || remoteServer?.hostFingerprint || ''} onChange={(e) => setRemoteFingerprint(e.target.value)} placeholder="SHA256:..." autoComplete="off" spellCheck="false" />
+            </Field>
+
+            <div className="flex flex-wrap gap-2 sm:col-span-2">
+              <Button type="submit" variant="dark" icon={busy === 'remote-save' ? Loader2 : Save} disabled={busy !== null}>
+                {busy === 'remote-save' ? 'Saving...' : 'Save server'}
+              </Button>
+
+              {remoteServer?.configured ? (
+                <>
+                  <Button type="button" variant="soft" icon={busy === 'remote-test' ? Loader2 : CheckCircle2} onClick={testRemoteServer} disabled={busy !== null}>
+                    {busy === 'remote-test' ? 'Testing...' : 'Test SSH'}
+                  </Button>
+
+                  <Button type="button" variant="soft" icon={busy === 'remote-docker' ? Loader2 : Cpu} onClick={checkRemoteDocker} disabled={busy !== null}>
+                    {busy === 'remote-docker' ? 'Checking...' : 'Check Docker'}
+                  </Button>
+
+                  <Button type="button" variant="outline" icon={busy === 'remote-remove' ? Loader2 : Trash2} onClick={clearRemoteServer} disabled={busy !== null}>
+                    Disconnect
+                  </Button>
+                </>
+              ) : null}
+            </div>
+          </form>
+
+          {remoteCheck?.type === 'connection' ? (
+            <div className="mt-4 rounded-xl bg-lav-50 p-3 text-xs text-ink">
+              SSH identity verified: <strong>{remoteCheck.data.username}</strong>
+            </div>
+          ) : null}
+
+          {remoteCheck?.type === 'docker' ? (
+            <div className="mt-4 space-y-2 rounded-xl bg-lav-50 p-3 text-xs text-ink">
+              <p>Docker: <strong>{remoteCheck.data.dockerAvailable ? remoteCheck.data.dockerVersion : 'Not available'}</strong></p>
+              <p>Docker Compose: <strong>{remoteCheck.data.composeAvailable ? remoteCheck.data.composeVersion : 'Not available'}</strong></p>
+            </div>
+          ) : null}
+        </Card>
         <Card>
           <SectionHeader
             title="Docker Engine"
@@ -478,7 +652,7 @@ export default function Settings() {
         <Card>
           <SectionHeader title="Backend" />
           <div className="space-y-2.5 rounded-xl bg-lav-50 p-4">
-            <MetaRow label="Node.js">{data?.server?.node || '—'}</MetaRow>
+            <MetaRow label="Node.js">{data?.server?.node || 'â€”'}</MetaRow>
             <MetaRow label="Hosted mode">{data?.server?.hosted ? 'Yes' : 'No'}</MetaRow>
             <MetaRow label="Token storage">Encrypted in PostgreSQL</MetaRow>
           </div>
@@ -487,3 +661,8 @@ export default function Settings() {
     </div>
   );
 }
+
+
+
+
+

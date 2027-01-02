@@ -129,7 +129,20 @@ async function getContainerById(containerId) {
   return info;
 }
 
+async function withRemoteServer(callback) {
+  const remoteServerService = require('./remoteServerService');
+  const config = await settingsService.getRemoteServerConfig();
+  if (!config.host || !config.username || !config.privateKey || !config.hostFingerprint) {
+    throw serviceUnavailable('Configure a remote deployment server in Settings before managing remote containers.');
+  }
+  return remoteServerService.withConnection(config, callback);
+}
+
 async function containerAction(containerId, action) {
+  if (isHosted()) {
+    const remoteServerService = require('./remoteServerService');
+    return withRemoteServer((client) => remoteServerService.containerAction(client, containerId, action));
+  }
   await requireDocker();
   const info = await getContainerById(containerId); // enforces the managed label
   const res = await runDocker([action, info.Id], { timeout: 45000 });
@@ -138,6 +151,10 @@ async function containerAction(containerId, action) {
 }
 
 async function containerLogs(containerId, tail = 200) {
+  if (isHosted()) {
+    const remoteServerService = require('./remoteServerService');
+    return withRemoteServer((client) => remoteServerService.containerLogs(client, containerId, tail));
+  }
   await requireDocker();
   const info = await getContainerById(containerId);
   const res = await runDocker(['logs', '--tail', String(Math.min(Math.max(Number(tail) || 200, 1), 2000)), info.Id]);

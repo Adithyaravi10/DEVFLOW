@@ -1,4 +1,4 @@
-jest.mock('../database/pool', () => ({ query: jest.fn() }));
+﻿jest.mock('../database/pool', () => ({ query: jest.fn() }));
 jest.mock('../services/groqService', () => ({
   verifyConnection: jest.fn(),
   DEFAULT_MODEL: 'llama-3.3-70b-versatile',
@@ -7,6 +7,7 @@ jest.mock('../services/uptimeRobotService', () => ({ verifyConnection: jest.fn()
 jest.mock('../services/sonarQubeService', () => ({ verifyConnection: jest.fn() }));
 jest.mock('../services/dockerService', () => ({ getDockerStatus: jest.fn() }));
 jest.mock('../services/githubService', () => ({ getAuthenticatedUser: jest.fn() }));
+jest.mock('../services/remoteServerService', () => ({ testConnection: jest.fn(), checkDocker: jest.fn() }));
 
 const request = require('supertest');
 const { query } = require('../database/pool');
@@ -30,8 +31,8 @@ function resetStore() {
 
 beforeAll(() => {
   process.env.APP_ENCRYPTION_KEY = 'b'.repeat(64);
-});
 
+});
 beforeEach(() => {
   jest.clearAllMocks();
   resetStore();
@@ -60,8 +61,8 @@ beforeEach(() => {
   groqService.verifyConnection.mockResolvedValue({ connected: true, model: 'llama-3.3-70b-versatile', modelAvailable: true, models: [] });
   uptimeRobotService.verifyConnection.mockResolvedValue({ connected: true, totalMonitors: 2 });
   sonarQubeService.verifyConnection.mockResolvedValue({ connected: true, status: 'UP', version: '10.7.0' });
-});
 
+});
 describe('settingsService credential storage', () => {
   test('stores Groq credentials encrypted and never returns the full key', async () => {
     await settingsService.saveGroqConfig({ apiKey: GROQ_KEY, model: 'llama-3.3-70b-versatile' });
@@ -137,8 +138,8 @@ describe('settingsService credential storage', () => {
     await settingsService.removeSonarQubeConfig();
     expect(await settingsService.getSonarQubeConfig()).toEqual({ url: null, token: null, source: 'none' });
   });
-});
 
+});
 describe('settings endpoints', () => {
   test('PUT /api/settings/dockerhub normalizes the username and never returns the token', async () => {
     const HUB_TOKEN = 'dckr_pat_secret_1234567890abcdef';
@@ -310,5 +311,46 @@ describe('settings endpoints', () => {
     expect(res.body.settings.sonarqube.configured).toBe(false);
     expect(store.has('sonarqube_url')).toBe(false);
     expect(store.has('sonarqube_token')).toBe(false);
+  });
+
+  test('PUT /api/settings/remote-server encrypts SSH private key and never exposes it', async () => {
+    const privateKey = '-----BEGIN OPENSSH PRIVATE KEY-----test-private-data-----END OPENSSH PRIVATE KEY-----';
+    const res = await request(app)
+      .put('/api/settings/remote-server')
+      .send({
+        name: 'DevFlow Server',
+        host: '203.0.113.10',
+        port: 22,
+        username: 'deploy',
+        privateKey,
+        hostFingerprint: 'SHA256:' + 'A'.repeat(43),
+      });
+    expect(res.status).toBe(200);
+    expect(store.get('remote_server_private_key')).not.toContain(privateKey);
+    expect(store.get('remote_server_private_key').startsWith('v1:')).toBe(true);
+    expect(res.body.settings.remoteServer).toMatchObject({
+      configured: true,
+      name: 'DevFlow Server',
+      username: 'deploy',
+      port: 22,
+    });
+    expect(JSON.stringify(res.body)).not.toContain(privateKey);
+    const saved = await settingsService.getRemoteServerConfig();
+    expect(saved.privateKey).toBe(privateKey);
+  });
+  test('DELETE /api/settings/remote-server removes all saved configuration', async () => {
+    await settingsService.saveRemoteServerConfig({
+      name: 'DevFlow Server',
+      host: '203.0.113.10',
+      port: 22,
+      username: 'deploy',
+      privateKey: 'test-private-key',
+      hostFingerprint: 'SHA256:' + 'A'.repeat(43),
+    });
+    const res = await request(app).delete('/api/settings/remote-server');
+    expect(res.status).toBe(200);
+    expect(res.body.settings.remoteServer.configured).toBe(false);
+    expect(store.has('remote_server_private_key')).toBe(false);
+    expect(store.has('remote_server_host')).toBe(false);
   });
 });

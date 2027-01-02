@@ -1,6 +1,7 @@
-const settingsService = require('../services/settingsService');
+﻿const settingsService = require('../services/settingsService');
 const github = require('../services/githubService');
 const docker = require('../services/dockerService');
+const remoteServerService = require('../services/remoteServerService');
 const groqService = require('../services/groqService');
 const uptimeRobotService = require('../services/uptimeRobotService');
 const sonarQubeService = require('../services/sonarQubeService');
@@ -129,6 +130,51 @@ async function removeSonarQube(_req, res) {
   res.json({ settings: await settingsService.getPublicSettings() });
 }
 
+
+// --- Remote Deployment Server ---
+
+async function updateRemoteServer(req, res) {
+  const current = await settingsService.getRemoteServerConfig();
+
+  const name = String(req.body.name || '').trim();
+  const host = String(req.body.host || '').trim();
+  const username = String(req.body.username || '').trim();
+  const port = Number(req.body.port || 22);
+  const privateKey = String(req.body.privateKey || current.privateKey || '').trim();
+  const hostFingerprint = String(req.body.hostFingerprint || '').trim();
+
+  if (!name || !host || !username || !privateKey || !hostFingerprint) {
+    throw badRequest('Server name, host, username, SSH private key, and host fingerprint are required.');
+  }
+
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw badRequest('Enter a valid SSH port.');
+  }
+
+  await settingsService.saveRemoteServerConfig({
+    name, host, port, username, privateKey, hostFingerprint
+  });
+
+  res.json({ settings: await settingsService.getPublicSettings() });
+}
+
+async function testRemoteServer(req, res) {
+  const config = await settingsService.getRemoteServerConfig();
+  const connection = await remoteServerService.testConnection(config);
+  res.json({ connection });
+}
+
+async function checkRemoteDocker(req, res) {
+  const config = await settingsService.getRemoteServerConfig();
+  const docker = await remoteServerService.checkDocker(config);
+  res.json({ docker });
+}
+
+async function removeRemoteServer(_req, res) {
+  await settingsService.removeRemoteServerConfig();
+  res.json({ settings: await settingsService.getPublicSettings() });
+}
+
 module.exports = {
   get,
   updateGithub,
@@ -141,4 +187,11 @@ module.exports = {
   removeUptimeRobot,
   updateSonarQube,
   removeSonarQube,
+  updateRemoteServer,
+  testRemoteServer,
+  checkRemoteDocker,
+  removeRemoteServer,
 };
+
+
+

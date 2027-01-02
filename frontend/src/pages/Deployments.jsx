@@ -23,6 +23,7 @@ export default function Deployments() {
   const { data: imageData } = useApi('/images');
   const [formOpen, setFormOpen] = useState(Boolean(preselectImage));
   const [projectOpen, setProjectOpen] = useState(false);
+  const [simulationOpen, setSimulationOpen] = useState(false);
   const [repositoryId, setRepositoryId] = useState('');
   const [imageId, setImageId] = useState(preselectImage || '');
   const [hostPort, setHostPort] = useState('');
@@ -163,7 +164,11 @@ export default function Deployments() {
         { values: nonEmptyValues(envValues), portOverrides: cleanPortOverrides(portOverrides) },
         { timeout: 20 * 60 * 1000 }
       );
-      setActionNote(`Project deployment v${res.deployment.version} is running.`);
+      setActionNote(
+        res.deployment.url
+          ? `Project deployment v${res.deployment.version} is running at ${res.deployment.url}`
+          : `Project deployment v${res.deployment.version} is running.`
+      );
       setEnvValues({});
       reload();
       await fetchPlan(projectRepoId, portOverrides);
@@ -285,17 +290,25 @@ export default function Deployments() {
               icon={projectOpen ? X : Boxes}
               onClick={() => {
                 setProjectOpen((v) => !v);
+                setSimulationOpen(false);
                 setFormOpen(false);
               }}
             >
-              {hosted
-                ? projectOpen
-                  ? 'Close simulation'
-                  : 'Compose Simulation'
-                : projectOpen
-                  ? 'Close project form'
-                  : 'Deploy Project'}
+              {projectOpen ? 'Close project form' : 'Deploy Project'}
             </Button>
+            {hosted ? (
+              <Button
+                variant={simulationOpen ? 'soft' : 'outline'}
+                icon={simulationOpen ? X : Boxes}
+                onClick={() => {
+                  setSimulationOpen((v) => !v);
+                  setProjectOpen(false);
+                  setFormOpen(false);
+                }}
+              >
+                {simulationOpen ? 'Close simulation' : 'Compose Simulation'}
+              </Button>
+            ) : null}
             <Button
               variant="outline"
               icon={formOpen ? X : Rocket}
@@ -317,13 +330,13 @@ export default function Deployments() {
       {actionError ? <ErrorBanner message={actionError} className="mb-5" /> : null}
       {actionNote ? <div className="mb-5 rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700">{actionNote}</div> : null}
 
-      {hosted && projectOpen ? (
+      {hosted && simulationOpen ? (
         <div className="mb-5">
-          <ComposeSimulation repositories={repositories} open={projectOpen} onClose={() => setProjectOpen(false)} />
+          <ComposeSimulation repositories={repositories} open={simulationOpen} onClose={() => setSimulationOpen(false)} />
         </div>
       ) : null}
 
-      {!hosted && projectOpen ? (
+      {projectOpen ? (
         <Card className="mb-5">
           <p className="text-sm font-bold text-ink">Deploy Project with Docker Compose</p>
 
@@ -552,7 +565,11 @@ export default function Deployments() {
           <EmptyState
             icon={Rocket}
             title="No deployments yet"
-            text="Publish the project images, then use Deploy Project to start the full Docker Compose stack on Docker Desktop. Nothing is deployed automatically."
+            text={
+              hosted
+                ? 'Publish the project images, configure a remote Docker server in Settings, then use Deploy Project to start the stack over SSH.'
+                : 'Publish the project images, then use Deploy Project to start the full Docker Compose stack on Docker Desktop. Nothing is deployed automatically.'
+            }
             action={<Button variant="soft" onClick={() => setProjectOpen(true)}>Deploy Project</Button>}
           />
         </Card>
@@ -653,8 +670,8 @@ export default function Deployments() {
                         {busy === `redeploy-${d.id}` ? 'Redeploying…' : 'Redeploy'}
                       </Button>
                     ) : null}
-                    {!isProject && d.status === 'running' ? (
-                      <Button variant="dark" size="sm" icon={busy === `rollback-${d.id}` ? Loader2 : RotateCcw} onClick={() => rollback(d)} disabled={busy !== null} title="Restore the previous image if it still exists locally">
+                    {((!isProject && d.status === 'running') || (isProject && d.rollbackAvailable && d.status !== 'deploying')) ? (
+                      <Button variant="dark" size="sm" icon={busy === `rollback-${d.id}` ? Loader2 : RotateCcw} onClick={() => rollback(d)} disabled={busy !== null} title={isProject ? 'Redeploy the previous verified project commit' : 'Restore the previous image if it still exists locally'}>
                         Rollback
                       </Button>
                     ) : null}

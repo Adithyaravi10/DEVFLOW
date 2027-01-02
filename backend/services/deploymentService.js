@@ -3,7 +3,10 @@ const path = require('path');
 const net = require('net');
 const { query } = require('../database/pool');
 const docker = require('./dockerService');
-const { AppError, badRequest, notFound } = require('../utils/errors');
+const settingsService = require('./settingsService');
+const remoteServerService = require('./remoteServerService');
+const { isHosted } = require('../utils/runtime');
+const { AppError, badRequest, notFound, serviceUnavailable } = require('../utils/errors');
 const { emit } = require('./realtime');
 const { addNotification } = require('./pipelineService');
 
@@ -122,10 +125,28 @@ function parsePorts(portsText) {
     .filter(Boolean);
 }
 
+async function resolveAccessHost() {
+  if (!isHosted()) return '127.0.0.1';
+  const cfg = await settingsService.getPublicRemoteServerConfig().catch(() => ({}));
+  return cfg.host || '127.0.0.1';
+}
+
+function labelValue(labels, key) {
+  const text =
+    typeof labels === 'string'
+      ? labels
+      : Object.entries(labels || {})
+          .map(([name, value]) => `${name}=${value}`)
+          .join(',');
+  const match = text.match(new RegExp(`${key.replace(/\./g, '\\.')}=([^,]+)`));
+  return match ? match[1].trim() : null;
+}
+
 /** Build application access URLs from real Docker port mappings of a deployment's containers. */
-function deriveAccessUrls(containers = []) {
+function deriveAccessUrls(containers = [], { host = '127.0.0.1' } = {}) {
   const seen = new Set();
   const urls = [];
+  const hostname = host || '127.0.0.1';
   for (const c of containers) {
     const ports = Array.isArray(c.ports) ? c.ports : [];
     for (const port of ports) {
@@ -144,7 +165,7 @@ function deriveAccessUrls(containers = []) {
         containerPort,
         hostPort,
         protocol,
-        url: `http://127.0.0.1:${hostPort}/`,
+        url: `http://${hostname}:${hostPort}/`,
         status: c.status,
         health: c.health,
       });
@@ -160,23 +181,17 @@ function pickPrimaryUrl(accessUrls = [], fallback = null) {
   return (preferred || accessUrls[0]).url;
 }
 
-/** Sync the container_records table with the real Docker Engine state for managed containers. */
-async function refreshContainers() {
-  const result = await docker.listManagedContainers();
-  if (!result.available) return { available: false, containers: [], reason: result.reason };
-
+async function upsertDockerPsContainers(containers = []) {
   const { rows: existing } = await query('SELECT * FROM container_records');
   const seen = new Set();
 
-  for (const c of result.containers) {
+  for (const c of containers) {
+    if (!c || !c.id) continue;
     seen.add(c.id);
     const labels = c.labels || '';
-    const deploymentMatch = labels.match(/devflow\.deployment=(\d+)/);
-    const roleMatch = labels.match(/devflow\.role=([a-z]+)/);
-    const repoMatch = labels.match(/devflow\.repository=([^,]+)/);
-    const deploymentId = deploymentMatch ? Number(deploymentMatch[1]) : null;
-    const role = roleMatch ? roleMatch[1] : null;
-    const fullName = repoMatch ? repoMatch[1].trim() : null;
+    const deploymentId = Number(labelValue(labels, 'devflow.deployment')) || null;
+    const role = labelValue(labels, 'devflow.role');
+    const fullName = labelValue(labels, 'devflow.repository');
     let repositoryId = null;
     if (fullName) {
       const repoRow = existing.length && deploymentId
@@ -222,8 +237,31 @@ async function refreshContainers() {
   return listContainers();
 }
 
+/** Sync the container_records table with Docker Engine state (local or remote). */
+async function refreshContainers() {
+  if (isHosted()) {
+    try {
+      const config = await settingsService.getRemoteServerConfig();
+      if (!config.host || !config.username || !config.privateKey || !config.hostFingerprint) {
+        return { available: false, containers: [], reason: 'Remote deployment server is not configured.' };
+      }
+      const listed = await remoteServerService.withConnection(config, (client) =>
+        remoteServerService.listManagedContainers(client)
+      );
+      return upsertDockerPsContainers(listed);
+    } catch (err) {
+      return { available: false, containers: [], reason: err.message };
+    }
+  }
+  const result = await docker.listManagedContainers();
+  if (!result.available) return { available: false, containers: [], reason: result.reason };
+  return upsertDockerPsContainers(result.containers);
+}
+
 async function listContainers() {
-  const dockerStatus = await docker.getDockerStatus();
+  const dockerStatus = isHosted()
+    ? await require('./projectDeployService').getRuntimeDockerStatus()
+    : await docker.getDockerStatus();
   const { rows } = await query(
     `SELECT cr.*, d.version AS deployment_version, d.url AS deployment_url
      FROM container_records cr
@@ -386,6 +424,12 @@ async function deploy({ repositoryId, imageId, imageRef: explicitImageRef, hostP
 async function stopDeployment(deploymentId) {
   const deployment = (await query('SELECT * FROM deployments WHERE id = $1', [deploymentId])).rows[0];
   if (!deployment) throw notFound('Deployment not found');
+  if (deployment.kind === 'project') {
+    return require('./projectDeployService').stopProjectDeployment(deploymentId);
+  }
+  if (isHosted()) {
+    throw serviceUnavailable('Single-image deployments cannot be stopped in hosted mode.');
+  }
   await docker.requireDocker();
   const composeFile = path.join(WORKSPACE_DIR, 'deployments', deployment.project_name, 'docker-compose.yml');
   if (!fs.existsSync(composeFile)) throw badRequest('Compose file for this deployment no longer exists');
@@ -406,6 +450,12 @@ async function stopDeployment(deploymentId) {
 async function rollback(deploymentId) {
   const target = (await query('SELECT * FROM deployments WHERE id = $1', [deploymentId])).rows[0];
   if (!target) throw notFound('Deployment not found');
+  if (target.kind === 'project') {
+    return require('./projectDeployService').rollbackProject(deploymentId);
+  }
+  if (isHosted()) {
+    throw badRequest('Single-image rollback requires a local Docker Engine.');
+  }
   await docker.requireDocker();
 
   const { rows: candidates } = await query(
@@ -471,20 +521,33 @@ async function getDeployment(id) {
     [deployment.repository_id, deployment.id, deployment.image_ref || '']
   );
   let rollbackAvailable = false;
-  const dockerStatus = await docker.getDockerStatus();
-  if (dockerStatus.available) {
-    for (const c of candidates) {
-      // eslint-disable-next-line no-await-in-loop
-      if (await docker.imageInspect(c.image_ref)) {
-        rollbackAvailable = true;
-        break;
+  if (deployment.kind === 'project') {
+    const { rows: previousProjects } = await query(
+      `SELECT id FROM deployments
+       WHERE repository_id = $1 AND id < $2 AND kind = 'project'
+         AND status IN ('running','stopped','superseded','rolled_back')
+         AND commit_sha IS NOT NULL AND commit_sha <> $3
+       LIMIT 1`,
+      [deployment.repository_id, deployment.id, deployment.commit_sha || '']
+    );
+    rollbackAvailable = previousProjects.length > 0;
+  } else {
+    const dockerStatus = await docker.getDockerStatus();
+    if (dockerStatus.available) {
+      for (const c of candidates) {
+        // eslint-disable-next-line no-await-in-loop
+        if (await docker.imageInspect(c.image_ref)) {
+          rollbackAvailable = true;
+          break;
+        }
       }
     }
   }
+  const host = await resolveAccessHost();
   return {
     ...deployment,
     containers: containers.rows,
-    accessUrls: deriveAccessUrls(containers.rows),
+    accessUrls: deriveAccessUrls(containers.rows, { host }),
     healthChecks: checks.rows.map((c) => ({
       ...c,
       logs: undefined,
@@ -526,9 +589,10 @@ async function listDeployments({ repositoryId, status, limit = 50 } = {}) {
     if (!byDeployment.has(c.deployment_id)) byDeployment.set(c.deployment_id, []);
     byDeployment.get(c.deployment_id).push(c);
   }
+  const host = await resolveAccessHost();
   return rows.map((row) => {
     const containers = byDeployment.get(row.id) || [];
-    return { ...row, containers, accessUrls: deriveAccessUrls(containers) };
+    return { ...row, containers, accessUrls: deriveAccessUrls(containers, { host }) };
   });
 }
 

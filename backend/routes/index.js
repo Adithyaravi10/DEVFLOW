@@ -1,4 +1,4 @@
-const express = require('express');
+﻿const express = require('express');
 const { z } = require('zod');
 const { validate } = require('../middleware/validate');
 const { asyncHandler } = require('../utils/errors');
@@ -338,6 +338,26 @@ router.put(
 );
 router.delete('/settings/sonarqube', h(settingsController.removeSonarQube));
 
+
+// --- Remote Deployment Server ---
+router.put(
+  '/settings/remote-server',
+  validate({
+    body: z.object({
+      name: z.string().trim().min(1).max(100),
+      host: z.string().trim().min(1).max(253),
+      port: z.coerce.number().int().min(1).max(65535).optional(),
+      username: z.string().trim().min(1).max(100),
+      privateKey: z.string().max(20000).optional(),
+      hostFingerprint: z.string().trim().regex(/^SHA256:[A-Za-z0-9+/]{43}$/),
+    }),
+  }),
+  h(settingsController.updateRemoteServer)
+);
+router.post('/settings/remote-server/test', h(settingsController.testRemoteServer));
+router.post('/settings/remote-server/docker-check', h(settingsController.checkRemoteDocker));
+router.delete('/settings/remote-server', h(settingsController.removeRemoteServer));
+
 // --- Integrations ---
 const hubNameParam = z.object({ name: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/, 'Invalid Docker Hub repository name') });
 const hubTagParam = hubNameParam.extend({ tag: z.string().regex(/^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/, 'Invalid Docker Hub tag') });
@@ -460,3 +480,4 @@ router.post('/notifications/read-all', h(notificationController.markAllRead));
 router.post('/notifications/:id/read', validate({ params: idParam }), h(notificationController.markRead));
 
 module.exports = router;
+

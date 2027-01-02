@@ -3,14 +3,22 @@ const path = require('path');
 const net = require('net');
 const { query } = require('../database/pool');
 const docker = require('./dockerService');
+const github = require('./githubService');
+const composeSimulationService = require('./composeSimulationService');
+const remoteServerService = require('./remoteServerService');
+const { isHosted } = require('../utils/runtime');
 const settingsService = require('./settingsService');
 const { prepareWorkspace } = require('./workspaceService');
 const deploymentService = require('./deploymentService');
 const { matchExistingRow, findComposeFile } = require('./publishService');
 const { encryptSecret, decryptSecret } = require('../utils/crypto');
-const { AppError, badRequest, notFound, conflict } = require('../utils/errors');
+const { AppError, badRequest, notFound, conflict, serviceUnavailable } = require('../utils/errors');
 const { emit } = require('./realtime');
 const { addNotification } = require('./pipelineService');
+
+function escapeShellArg(value) {
+  return `'${String(value).replace(/'/g, `'\\''`)}'`;
+}
 
 const activeRepoDeploys = new Set();
 
@@ -207,6 +215,140 @@ function toYaml(value) {
   return renderValue(value, 0);
 }
 
+function environmentToObject(environment) {
+  if (!environment) return {};
+  if (!Array.isArray(environment) && typeof environment === 'object') return { ...environment };
+  const out = {};
+  for (const item of environment) {
+    if (item === null || item === undefined) continue;
+    const text = String(item);
+    const eq = text.indexOf('=');
+    if (eq === -1) out[text.trim()] = '';
+    else out[text.slice(0, eq).trim()] = text.slice(eq + 1);
+  }
+  return out;
+}
+
+function dependsOnToObject(dependsOn) {
+  if (!dependsOn) return {};
+  if (!Array.isArray(dependsOn) && typeof dependsOn === 'object') return { ...dependsOn };
+  const out = {};
+  for (const name of dependsOn) {
+    if (!name) continue;
+    out[String(name)] = { condition: 'service_started', required: true };
+  }
+  return out;
+}
+
+function normalizeComposePorts(ports = []) {
+  if (!Array.isArray(ports)) return [];
+  return ports.map((entry) => {
+    if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+      return {
+        mode: entry.mode || 'ingress',
+        target: Number(entry.target),
+        published: entry.published !== undefined && entry.published !== null ? String(entry.published) : undefined,
+        protocol: entry.protocol || 'tcp',
+      };
+    }
+    const parsed = normalizePorts([entry])[0];
+    if (!parsed) return entry;
+    return {
+      mode: 'ingress',
+      target: parsed.container,
+      published: parsed.host !== null && parsed.host !== undefined ? String(parsed.host) : undefined,
+      protocol: parsed.protocol || 'tcp',
+    };
+  });
+}
+
+/**
+ * Align GitHub YAML Compose with the object shape Docker Compose config JSON uses,
+ * so hosted planning can reuse the same rewrite and port-override logic as local mode.
+ */
+function normalizeComposeConfig(config) {
+  const next = JSON.parse(JSON.stringify(config || {}));
+  const services = next.services && typeof next.services === 'object' ? next.services : {};
+  for (const service of Object.values(services)) {
+    if (!service || typeof service !== 'object') continue;
+    if (service.ports) service.ports = normalizeComposePorts(service.ports);
+    if (service.environment) service.environment = environmentToObject(service.environment);
+    if (service.depends_on) service.depends_on = dependsOnToObject(service.depends_on);
+    if (Array.isArray(service.volumes)) {
+      service.volumes = service.volumes.map((volume) => {
+        if (volume && typeof volume === 'object') return volume;
+        const text = String(volume || '');
+        const parts = text.split(':');
+        return { type: 'volume', source: parts[0] || null, target: parts[1] || null };
+      });
+    }
+  }
+  return next;
+}
+
+function redactLogs(text, runtimeValues = {}) {
+  let out = String(text || '');
+  for (const value of Object.values(runtimeValues || {})) {
+    if (value && String(value).length >= 4) {
+      const sanitizer = typeof docker.sanitizeSecret === 'function' ? docker.sanitizeSecret : (t, s) => String(t).split(String(s)).join('***');
+      out = sanitizer(out, value);
+    }
+  }
+  return out;
+}
+
+function publicAppUrl(host, hostPort) {
+  if (!hostPort) return null;
+  const hostname = host || '127.0.0.1';
+  return `http://${hostname}:${hostPort}/`;
+}
+
+async function getRuntimeDockerStatus() {
+  if (!isHosted()) return docker.getDockerStatus();
+  const getPublic = typeof settingsService.getPublicRemoteServerConfig === 'function'
+    ? settingsService.getPublicRemoteServerConfig.bind(settingsService)
+    : async () => ({ configured: false });
+  const publicCfg = await getPublic().catch(() => ({ configured: false }));
+  if (!publicCfg.configured) {
+    return {
+      available: false,
+      hosted: true,
+      remote: false,
+      version: null,
+      reason: 'Configure a remote deployment server in Settings to run Docker Compose over SSH.',
+    };
+  }
+  try {
+    const getRemote = typeof settingsService.getRemoteServerConfig === 'function'
+      ? settingsService.getRemoteServerConfig.bind(settingsService)
+      : async () => ({});
+    const config = await getRemote();
+    const check = await remoteServerService.checkDocker(config);
+    const available = Boolean(check.dockerAvailable && check.composeAvailable);
+    let reason = null;
+    if (!check.dockerAvailable) reason = 'Docker is not available on the remote server.';
+    else if (!check.composeAvailable) reason = 'Docker Compose is not available on the remote server.';
+    return {
+      available,
+      hosted: true,
+      remote: true,
+      host: publicCfg.host,
+      version: check.dockerVersion,
+      composeVersion: check.composeVersion,
+      reason,
+    };
+  } catch (err) {
+    return {
+      available: false,
+      hosted: true,
+      remote: true,
+      host: publicCfg.host,
+      version: null,
+      reason: err.message || 'Could not reach the remote Docker Engine.',
+    };
+  }
+}
+
 /**
  * Rewrite a resolved Compose config into a DevFlow-managed project config:
  * build services use the verified Docker Hub image, container names are isolated,
@@ -280,9 +422,10 @@ async function getStoredEnvMap(repositoryId) {
   return map;
 }
 
-async function findPortConflicts(desiredPorts) {
+async function findPortConflicts(desiredPorts, { skipLocalListen = false, occupiedRemotePorts = [] } = {}) {
   const conflicts = [];
   if (!desiredPorts.length) return conflicts;
+  const occupiedRemote = new Set((occupiedRemotePorts || []).map(Number));
   const { rows: active } = await query(
     `SELECT d.id, d.version, d.host_port, r.full_name AS repo_name
      FROM deployments d JOIN repositories r ON r.id = d.repository_id
@@ -305,7 +448,9 @@ async function findPortConflicts(desiredPorts) {
   for (const entry of desiredPorts) {
     if (used.has(entry.port)) {
       conflicts.push({ port: entry.port, service: entry.service, reason: `Port ${entry.port} is already used by ${used.get(entry.port)}.` });
-    } else {
+    } else if (occupiedRemote.has(entry.port)) {
+      conflicts.push({ port: entry.port, service: entry.service, reason: `Port ${entry.port} is already in use on the remote server.` });
+    } else if (!skipLocalListen) {
       // eslint-disable-next-line no-await-in-loop
       const free = await isPortFree(entry.port);
       if (!free) conflicts.push({ port: entry.port, service: entry.service, reason: `Port ${entry.port} is already in use on this machine.` });
@@ -373,30 +518,67 @@ async function buildProjectPlan({ repositoryId, commitSha = null, verifyImages =
   basePlan.commitSha = run.commit_sha;
   basePlan.branch = run.branch || repo.selected_branch || repo.default_branch;
 
-  let ws;
-  try {
-    ws = await prepareWorkspace(repo, basePlan.branch, { commitSha: run.commit_sha });
-  } catch (err) {
-    blockers.push(`Could not read the repository at commit ${String(run.commit_sha).slice(0, 7)}: ${err.message}`);
-    return { plan: { ...basePlan, blockers }, internal };
-  }
-  internal.workspaceDir = ws.dir;
-  const composeFile = findComposeFile(ws.dir);
-  if (!composeFile) {
-    blockers.push('No docker-compose.yml file was found at the repository root.');
-    return { plan: { ...basePlan, blockers }, internal };
-  }
-  basePlan.composeFile = path.basename(composeFile);
-  internal.composeFile = composeFile;
+  let composeText;
+  let configResult;
 
-  const configResult = await docker.composeConfig(ws.dir, path.basename(composeFile));
+  if (isHosted()) {
+    try {
+      const tree = await github.getTree(repo.owner, repo.name, run.commit_sha);
+      const standardFiles = composeSimulationService.STANDARD_COMPOSE_FILES;
+      const composePath = standardFiles.find((name) =>
+        Array.isArray(tree) && tree.some((entry) => entry.type === 'blob' && entry.path === name)
+      );
+
+      if (!composePath) {
+        blockers.push(`No supported Docker Compose file (${standardFiles.join(', ')}) was found at the repository root.`);
+        return { plan: { ...basePlan, blockers }, internal };
+      }
+
+      const file = await github.getFileContent(repo.owner, repo.name, composePath, run.commit_sha);
+      if (!file || typeof file.content !== 'string') {
+        blockers.push(`Could not retrieve ${composePath} from GitHub at commit ${String(run.commit_sha).slice(0, 7)}.`);
+        return { plan: { ...basePlan, blockers }, internal };
+      }
+
+      composeText = file.content;
+      configResult = composeSimulationService.parseComposeText(composeText, composePath);
+      if (configResult.ok && configResult.config) {
+        configResult = { ...configResult, config: normalizeComposeConfig(configResult.config) };
+      }
+      basePlan.composeFile = composePath;
+      internal.composeFile = composePath;
+      internal.composeText = composeText;
+    } catch (err) {
+      blockers.push(`Could not retrieve the repository Compose file from GitHub: ${err.message}`);
+      return { plan: { ...basePlan, blockers }, internal };
+    }
+  } else {
+    let ws;
+    try {
+      ws = await prepareWorkspace(repo, basePlan.branch, { commitSha: run.commit_sha });
+    } catch (err) {
+      blockers.push(`Could not read the repository at commit ${String(run.commit_sha).slice(0, 7)}: ${err.message}`);
+      return { plan: { ...basePlan, blockers }, internal };
+    }
+    internal.workspaceDir = ws.dir;
+    const composeFile = findComposeFile(ws.dir);
+    if (!composeFile) {
+      blockers.push('No docker-compose.yml file was found at the repository root.');
+      return { plan: { ...basePlan, blockers }, internal };
+    }
+    basePlan.composeFile = path.basename(composeFile);
+    internal.composeFile = composeFile;
+    configResult = await docker.composeConfig(ws.dir, path.basename(composeFile));
+    composeText = fs.readFileSync(composeFile, 'utf8');
+  }
+
   if (!configResult.ok || !configResult.config || !configResult.config.services) {
-    blockers.push('Could not read the Docker Compose configuration.', configResult.logs || null);
+    const details = configResult.errors?.map((error) => error.message).filter(Boolean).join('; ');
+    blockers.push(details || configResult.logs || 'Could not read the Docker Compose configuration.');
     return { plan: { ...basePlan, blockers }, internal };
   }
   internal.config = configResult.config;
 
-  const composeText = fs.readFileSync(composeFile, 'utf8');
   const serviceVars = parseComposeVariableUsage(composeText);
   internal.serviceVars = serviceVars;
 
@@ -477,10 +659,12 @@ async function buildProjectPlan({ repositoryId, commitSha = null, verifyImages =
             verified = true;
           } else {
             try {
-              const local = await docker.imageInspect(ref);
-              if (local) {
-                verified = true;
-                digest = local.digest || null;
+              if (!isHosted()) {
+                const local = await docker.imageInspect(ref);
+                if (local) {
+                  verified = true;
+                  digest = local.digest || null;
+                }
               }
             } catch {
               // fall through to registry verification
@@ -544,7 +728,36 @@ async function buildProjectPlan({ repositoryId, commitSha = null, verifyImages =
     seenPorts.add(d.port);
     uniquePorts.push(d);
   }
-  basePlan.portConflicts = await findPortConflicts(uniquePorts);
+  let occupiedRemotePorts = [];
+  if (isHosted()) {
+    const getPublic = typeof settingsService.getPublicRemoteServerConfig === 'function'
+      ? settingsService.getPublicRemoteServerConfig.bind(settingsService)
+      : async () => ({ configured: false });
+    const remotePublic = await getPublic().catch(() => ({ configured: false }));
+    internal.remotePublic = remotePublic;
+    if (!remotePublic.configured) {
+      blockers.push('A remote deployment server is not configured. Add SSH details in Settings before deploying.');
+    } else {
+      try {
+        const getRemote = typeof settingsService.getRemoteServerConfig === 'function'
+          ? settingsService.getRemoteServerConfig.bind(settingsService)
+          : async () => ({});
+        const remoteConfig = await getRemote();
+        occupiedRemotePorts = await remoteServerService.withConnection(remoteConfig, (client) =>
+          remoteServerService.findOccupiedPorts(
+            client,
+            uniquePorts.map((entry) => entry.port)
+          )
+        );
+      } catch (err) {
+        blockers.push(`Could not check remote server ports: ${err.message}`);
+      }
+    }
+  }
+  basePlan.portConflicts = await findPortConflicts(uniquePorts, {
+    skipLocalListen: isHosted(),
+    occupiedRemotePorts,
+  });
   for (const c of basePlan.portConflicts) blockers.push(c.reason);
 
   const { rows: activeRows } = await query(
@@ -573,7 +786,7 @@ async function buildProjectPlan({ repositoryId, commitSha = null, verifyImages =
 
 async function getProjectPlan(repositoryId, { commitSha = null, portOverrides = {} } = {}) {
   const { plan } = await buildProjectPlan({ repositoryId, commitSha, portOverrides });
-  return { plan, docker: await docker.getDockerStatus() };
+  return { plan, docker: await getRuntimeDockerStatus() };
 }
 
 async function getPublicEnv(repositoryId) {
@@ -611,6 +824,55 @@ function primaryServiceHostPort(plan) {
   return { hostPort: port ? port.host : null, appPort: port ? port.container : null };
 }
 
+async function remoteComposePath(client, projectName) {
+  const home = await remoteServerService.resolveHomeDir(client);
+  const dir = remoteServerService.remoteProjectDir(home, projectName);
+  await remoteServerService.ensureDirectory(client, dir);
+  return `${dir}/docker-compose.yml`;
+}
+
+async function runHostedComposeUp({ deployment, projectName, yamlText, plan, runtimeValues }) {
+  const getRemote = typeof settingsService.getRemoteServerConfig === 'function'
+    ? settingsService.getRemoteServerConfig.bind(settingsService)
+    : async () => ({});
+  const config = await getRemote();
+  const chunks = [];
+  try {
+    const result = await remoteServerService.withConnection(config, async (client) => {
+      const dockerCheck = await remoteServerService.execute(client, 'docker --version');
+      const composeCheck = await remoteServerService.execute(client, 'docker compose version');
+      if (dockerCheck.code !== 0) {
+        return { ok: false, logs: dockerCheck.stderr || dockerCheck.stdout, error: 'Docker is not available on the remote server.' };
+      }
+      if (composeCheck.code !== 0) {
+        return { ok: false, logs: composeCheck.stderr || composeCheck.stdout, error: 'Docker Compose is not available on the remote server.' };
+      }
+      const composeFile = await remoteComposePath(client, projectName);
+      await remoteServerService.uploadFile(client, composeFile, yamlText);
+      await remoteServerService.execute(client, `chmod 600 -- ${escapeShellArg(composeFile)}`);
+      const header = `[docker] ${dockerCheck.stdout}\n[compose] ${composeCheck.stdout}\n[upload] ${composeFile}\n`;
+      chunks.push(header);
+      emit('deployment:log', { deploymentId: deployment.id, chunk: header });
+      const streamed = await remoteServerService.composeExec(client, projectName, composeFile, [
+        'up',
+        '-d',
+        '--remove-orphans',
+      ]);
+      const safeLogs = redactLogs(streamed.logs, runtimeValues);
+      chunks.push(safeLogs);
+      emit('deployment:log', { deploymentId: deployment.id, chunk: safeLogs });
+      if (!streamed.ok) {
+        return { ok: false, logs: chunks.join('\n'), error: safeLogs.split(/\r?\n/).filter(Boolean).slice(-3).join(' | ') };
+      }
+      await remoteServerService.execute(client, 'sleep 2', { timeout: 8000 }).catch(() => ({ code: 0, stdout: '', stderr: '' }));
+      return { ok: true, logs: chunks.join('\n') };
+    });
+    return result;
+  } catch (err) {
+    return { ok: false, logs: redactLogs(`${chunks.join('\n')}\n${err.message}`, runtimeValues), error: err.message };
+  }
+}
+
 async function deployProject({ repositoryId, commitSha = null, branch = null, values = {}, portOverrides = {} } = {}) {
   const repoId = Number(repositoryId);
   if (activeRepoDeploys.has(repoId)) {
@@ -620,7 +882,12 @@ async function deployProject({ repositoryId, commitSha = null, branch = null, va
   try {
     const repo = (await query('SELECT * FROM repositories WHERE id = $1', [repoId])).rows[0];
     if (!repo) throw notFound('Repository not connected');
-    await docker.requireDocker();
+    if (isHosted()) {
+      const remoteStatus = await getRuntimeDockerStatus();
+      if (!remoteStatus.available) throw serviceUnavailable(remoteStatus.reason, { docker: remoteStatus });
+    } else {
+      await docker.requireDocker();
+    }
 
     const { rows: activeRows } = await query(
       `SELECT id, version, status FROM deployments
@@ -669,7 +936,11 @@ async function deployProject({ repositoryId, commitSha = null, branch = null, va
     const version = versionRows[0].next;
     const projectName = projectNameFor(repo);
     const { hostPort, appPort } = primaryServiceHostPort(plan);
-    const url = hostPort ? `http://127.0.0.1:${hostPort}/` : null;
+    const accessHost = isHosted()
+      ? ((internal.remotePublic && internal.remotePublic.host) ||
+          (await (typeof settingsService.getPublicRemoteServerConfig === 'function' ? settingsService.getPublicRemoteServerConfig() : Promise.resolve({})).catch(() => ({}))).host)
+      : '127.0.0.1';
+    const url = publicAppUrl(accessHost, hostPort);
     const appImages = plan.services.filter((s) => s.role === 'application').map((s) => s.resolvedImage);
     const composeSnapshot = {
       composeFile: plan.composeFile,
@@ -711,9 +982,6 @@ async function deployProject({ repositoryId, commitSha = null, branch = null, va
     );
     let deployment = inserted[0];
 
-    const dir = path.join(deploymentService.WORKSPACE_DIR, 'deployments', projectName);
-    fs.mkdirSync(dir, { recursive: true });
-    const composeFile = path.join(dir, 'docker-compose.yml');
     const generated = buildProjectComposeConfig({
       config: internal.config,
       projectName,
@@ -724,11 +992,20 @@ async function deployProject({ repositoryId, commitSha = null, branch = null, va
       runtimeValues,
       portOverrides: internal.portOverrides,
     });
-    fs.writeFileSync(composeFile, `# Generated by DevFlow for ${repo.full_name}. Do not edit by hand.\n${toYaml(generated)}`, 'utf8');
+    const yamlText = `# Generated by DevFlow for ${repo.full_name}. Do not edit by hand.\n${toYaml(generated)}`;
+
+    let composeFile = null;
+    if (!isHosted()) {
+      const dir = path.join(deploymentService.WORKSPACE_DIR, 'deployments', projectName);
+      fs.mkdirSync(dir, { recursive: true });
+      composeFile = path.join(dir, 'docker-compose.yml');
+      fs.writeFileSync(composeFile, yamlText, 'utf8');
+    }
 
     let logs = `[deploy] project v${version} · ${plan.commitSha.slice(0, 7)} · ${projectName}\n`;
+    if (isHosted() && accessHost) logs += `[remote] ${accessHost}\n`;
     logs += `[compose] docker compose -p ${projectName} up -d --remove-orphans\n`;
-    // eslint-disable-next-line no-await-in-loop
+    logs = redactLogs(logs, runtimeValues);
     const { rows: startRows } = await query('UPDATE deployments SET logs = $2, updated_at = now() WHERE id = $1 RETURNING *', [
       deployment.id,
       logs,
@@ -736,15 +1013,33 @@ async function deployProject({ repositoryId, commitSha = null, branch = null, va
     deployment = startRows[0] || deployment;
     emit('deployment:update', deployment);
 
-    const streamed = await docker.composeStream(projectName, composeFile, ['up', '-d', '--remove-orphans'], {
-      onLog: (chunk) => {
-        emit('deployment:log', { deploymentId: deployment.id, chunk });
-      },
-    });
-    logs += streamed.logs || '';
+    let streamed;
+    if (isHosted()) {
+      streamed = await runHostedComposeUp({
+        deployment,
+        projectName,
+        yamlText,
+        plan,
+        runtimeValues,
+      });
+      logs = redactLogs(`${logs}${streamed.logs ? `\n${streamed.logs}` : ''}`, runtimeValues);
+    } else {
+      streamed = await docker.composeStream(projectName, composeFile, ['up', '-d', '--remove-orphans'], {
+        onLog: (chunk) => {
+          emit('deployment:log', { deploymentId: deployment.id, chunk: redactLogs(chunk, runtimeValues) });
+        },
+      });
+      logs = redactLogs(logs + (streamed.logs || ''), runtimeValues);
+    }
 
     if (!streamed.ok) {
-      const errorLine = (streamed.logs || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(-3).join(' | ').slice(0, 500);
+      const errorLine = (streamed.error || streamed.logs || '')
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .slice(-3)
+        .join(' | ')
+        .slice(0, 500);
       const { rows } = await query(
         `UPDATE deployments SET status = 'failed', logs = $2, error_message = $3, finished_at = now(), updated_at = now()
          WHERE id = $1 RETURNING *`,
@@ -762,13 +1057,45 @@ async function deployProject({ repositoryId, commitSha = null, branch = null, va
       throw new AppError(500, `Deployment failed: ${deployment.error_message}`, { deployment, logs });
     }
 
-    const waitMs = Number(process.env.DEVFLOW_CONTAINER_WAIT_MS);
-    await new Promise((r) => setTimeout(r, Number.isFinite(waitMs) ? waitMs : 2500));
+    if (!isHosted()) {
+      const waitMs = Number(process.env.DEVFLOW_CONTAINER_WAIT_MS);
+      await new Promise((r) => setTimeout(r, Number.isFinite(waitMs) ? waitMs : 2500));
+    }
     await deploymentService.refreshContainers();
     const { rows: depContainers } = await query('SELECT * FROM container_records WHERE deployment_id = $1 ORDER BY role, id', [
       deployment.id,
     ]);
-    const accessUrls = deploymentService.deriveAccessUrls(depContainers);
+    if (isHosted()) {
+      const appServices = plan.services.filter((s) => s.role === 'application');
+      const missing = [];
+      for (const service of appServices) {
+        const expectedName = `${projectName}-${service.name}`.slice(0, 63);
+        const row = depContainers.find(
+          (c) => c.container_name === expectedName || c.role === service.name
+        );
+        if (!row || String(row.status).toLowerCase() !== 'running') missing.push(service.name);
+      }
+      if (missing.length > 0) {
+        const errorMessage = `Application containers did not start: ${missing.join(', ')}.`;
+        logs = `${logs}\n[verify] ${errorMessage}`.slice(-120000);
+        const { rows } = await query(
+          `UPDATE deployments SET status = 'failed', logs = $2, error_message = $3, finished_at = now(), updated_at = now()
+           WHERE id = $1 RETURNING *`,
+          [deployment.id, logs, errorMessage]
+        );
+        deployment = rows[0];
+        emit('deployment:update', deployment);
+        await addNotification({
+          repositoryId: repoId,
+          type: 'deployment',
+          level: 'error',
+          title: `Project deployment v${version} failed`,
+          message: `${repo.full_name}: ${errorMessage}`,
+        });
+        throw new AppError(500, `Deployment failed: ${errorMessage}`, { deployment, logs });
+      }
+    }
+    const accessUrls = deploymentService.deriveAccessUrls(depContainers, { host: accessHost });
     const primaryUrl = deploymentService.pickPrimaryUrl(accessUrls, url);
     const { rows: finished } = await query(
       `UPDATE deployments SET status = 'running', logs = $2, error_message = NULL, url = $3, finished_at = now(), updated_at = now()
@@ -795,16 +1122,25 @@ async function restartDeployment(deploymentId) {
   const deployment = (await query('SELECT * FROM deployments WHERE id = $1', [deploymentId])).rows[0];
   if (!deployment) throw notFound('Deployment not found');
   if (deployment.status === 'deploying') throw conflict('This deployment is still starting. Wait for it to finish.');
-  await docker.requireDocker();
-  const composeFile = path.join(deploymentService.WORKSPACE_DIR, 'deployments', deployment.project_name, 'docker-compose.yml');
-  if (!fs.existsSync(composeFile)) throw badRequest('Compose file for this deployment no longer exists');
-  const chunks = [];
-  const result = await docker.composeStream(deployment.project_name, composeFile, ['restart'], {
-    onLog: (chunk) => {
-      chunks.push(chunk);
-      emit('deployment:log', { deploymentId: deployment.id, chunk });
-    },
-  });
+  let result;
+  if (isHosted()) {
+    const config = await settingsService.getRemoteServerConfig();
+    result = await remoteServerService.withConnection(config, async (client) => {
+      const composeFile = await remoteComposePath(client, deployment.project_name);
+      const exists = await remoteServerService.execute(client, `test -f ${escapeShellArg(composeFile)}`);
+      if (exists.code !== 0) throw badRequest('Compose file for this deployment no longer exists on the remote server.');
+      return remoteServerService.composeExec(client, deployment.project_name, composeFile, ['restart']);
+    });
+  } else {
+    await docker.requireDocker();
+    const composeFile = path.join(deploymentService.WORKSPACE_DIR, 'deployments', deployment.project_name, 'docker-compose.yml');
+    if (!fs.existsSync(composeFile)) throw badRequest('Compose file for this deployment no longer exists');
+    result = await docker.composeStream(deployment.project_name, composeFile, ['restart'], {
+      onLog: (chunk) => {
+        emit('deployment:log', { deploymentId: deployment.id, chunk });
+      },
+    });
+  }
   const logs = `${deployment.logs || ''}\n[restart] docker compose restart\n${result.logs || ''}`.trim();
   const { rows } = await query(
     `UPDATE deployments SET status = $2, logs = $3, error_message = $4, updated_at = now() WHERE id = $1 RETURNING *`,
@@ -816,12 +1152,97 @@ async function restartDeployment(deploymentId) {
   return deploymentService.getDeployment(deploymentId);
 }
 
+async function stopProjectDeployment(deploymentId) {
+  const deployment = (await query('SELECT * FROM deployments WHERE id = $1', [deploymentId])).rows[0];
+  if (!deployment) throw notFound('Deployment not found');
+  let result;
+  if (isHosted()) {
+    const config = await settingsService.getRemoteServerConfig();
+    result = await remoteServerService.withConnection(config, async (client) => {
+      const composeFile = await remoteComposePath(client, deployment.project_name);
+      const exists = await remoteServerService.execute(client, `test -f ${escapeShellArg(composeFile)}`);
+      if (exists.code !== 0) throw badRequest('Compose file for this deployment no longer exists on the remote server.');
+      return remoteServerService.composeExec(client, deployment.project_name, composeFile, ['down']);
+    });
+  } else {
+    await docker.requireDocker();
+    const composeFile = path.join(deploymentService.WORKSPACE_DIR, 'deployments', deployment.project_name, 'docker-compose.yml');
+    if (!fs.existsSync(composeFile)) throw badRequest('Compose file for this deployment no longer exists');
+    result = await docker.compose(deployment.project_name, composeFile, ['down']);
+  }
+  const logs = `${deployment.logs || ''}\n[stop] docker compose down\n${result.logs || ''}`.trim();
+  const { rows } = await query(
+    `UPDATE deployments SET status = $2, logs = $3, updated_at = now() WHERE id = $1 RETURNING *`,
+    [deploymentId, result.ok ? 'stopped' : 'failed', logs.slice(-120000)]
+  );
+  await deploymentService.refreshContainers();
+  emit('deployment:update', rows[0]);
+  if (!result.ok) throw new AppError(500, 'Docker Compose stop failed', { deployment: rows[0] });
+  return rows[0];
+}
+
+async function rollbackProject(deploymentId) {
+  const target = (await query('SELECT * FROM deployments WHERE id = $1', [deploymentId])).rows[0];
+  if (!target) throw notFound('Deployment not found');
+  if (target.kind !== 'project') {
+    throw badRequest('Project rollback is only available for Docker Compose project deployments.');
+  }
+  if (target.status === 'deploying') throw conflict('This deployment is still starting. Wait for it to finish.');
+  const { rows: candidates } = await query(
+    `SELECT * FROM deployments
+     WHERE repository_id = $1 AND id < $2 AND kind = 'project'
+       AND status IN ('running', 'stopped', 'superseded', 'rolled_back')
+       AND commit_sha IS NOT NULL AND commit_sha <> $3
+     ORDER BY id DESC LIMIT 10`,
+    [target.repository_id, target.id, target.commit_sha || '']
+  );
+  const previous = candidates[0];
+  if (!previous || !previous.commit_sha) {
+    throw badRequest('Rollback is not possible: no previous project deployment with a different verified commit is available.');
+  }
+  const portOverrides = (previous.compose_config && previous.compose_config.portOverrides) || {};
+  const { plan } = await buildProjectPlan({
+    repositoryId: target.repository_id,
+    commitSha: previous.commit_sha,
+    portOverrides,
+    verifyImages: true,
+  });
+  if (!plan.allImagesVerified) {
+    throw badRequest('Rollback is not possible: images for the previous commit could not be verified on Docker Hub.');
+  }
+  let values = {};
+  if (previous.env_encrypted) {
+    try {
+      values = JSON.parse(decryptSecret(previous.env_encrypted));
+    } catch {
+      values = {};
+    }
+  }
+  if (target.status === 'running') {
+    await stopProjectDeployment(target.id);
+  }
+  const fresh = await deployProject({
+    repositoryId: target.repository_id,
+    commitSha: previous.commit_sha,
+    branch: previous.branch,
+    values,
+    portOverrides,
+  });
+  await query(`UPDATE deployments SET status = 'rolled_back', updated_at = now() WHERE id = $1`, [target.id]);
+  await query(`UPDATE deployments SET rollback_of = $2, previous_deployment_id = $3, updated_at = now() WHERE id = $1`, [
+    fresh.id,
+    target.id,
+    previous.id,
+  ]);
+  return deploymentService.getDeployment(fresh.id);
+}
+
 async function redeployDeployment(deploymentId) {
   const target = (await query('SELECT * FROM deployments WHERE id = $1', [deploymentId])).rows[0];
   if (!target) throw notFound('Deployment not found');
   if (target.kind !== 'project') throw badRequest('Redeploy is only available for project deployments. Use Rollback for single image deployments.');
   if (target.status === 'deploying') throw conflict('This deployment is still starting. Wait for it to finish.');
-  await docker.requireDocker();
+  if (!isHosted()) await docker.requireDocker();
 
   let values = {};
   if (target.env_encrypted) {
@@ -832,7 +1253,7 @@ async function redeployDeployment(deploymentId) {
     }
   }
   if (target.status === 'running') {
-    await deploymentService.stopDeployment(target.id);
+    await stopProjectDeployment(target.id);
   }
   const fresh = await deployProject({
     repositoryId: target.repository_id,
@@ -853,11 +1274,16 @@ module.exports = {
   saveProjectEnv,
   deployProject,
   restartDeployment,
+  stopProjectDeployment,
+  rollbackProject,
   redeployDeployment,
+  getRuntimeDockerStatus,
   parseComposeVariableUsage,
   normalizePortOverrides,
+  normalizeComposeConfig,
   buildProjectComposeConfig,
   toYaml,
   imageRefForRow,
   projectNameFor,
+  redactLogs,
 };
