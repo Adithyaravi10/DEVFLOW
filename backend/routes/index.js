@@ -19,6 +19,7 @@ const notificationController = require('../controllers/notificationController');
 const integrationController = require('../controllers/integrationController');
 const groqController = require('../controllers/groqController');
 const authController = require('../controllers/authController');
+const composeSimulationController = require('../controllers/composeSimulationController');
 
 const router = express.Router();
 const h = asyncHandler;
@@ -143,6 +144,47 @@ router.post(
       .default({}),
   }),
   h(deploymentController.deployProject)
+);
+
+// --- Docker Compose Simulation Mode (hosted/serverless mode only; never calls Docker Engine) ---
+const branchQuery = z
+  .object({ branch: z.string().trim().min(1).max(200).optional() })
+  .optional()
+  .default({});
+router.get(
+  '/repositories/:id/compose-plan',
+  validate({ params: idParam, query: branchQuery }),
+  h(composeSimulationController.plan)
+);
+router.post(
+  '/repositories/:id/compose-simulations',
+  validate({
+    params: idParam,
+    body: z
+      .object({ branch: z.string().trim().min(1).max(200).optional() })
+      .optional()
+      .default({}),
+  }),
+  h(composeSimulationController.start)
+);
+router.get(
+  '/compose-simulations',
+  validate({
+    query: z.object({
+      repositoryId: optionalInt,
+      limit: z.coerce.number().int().min(1).max(100).optional(),
+    }),
+  }),
+  h(composeSimulationController.list)
+);
+router.get('/compose-simulations/:id', validate({ params: idParam }), h(composeSimulationController.get));
+router.post('/compose-simulations/:id/stop', validate({ params: idParam }), h(composeSimulationController.stop));
+router.post('/compose-simulations/:id/restart', validate({ params: idParam }), h(composeSimulationController.restart));
+router.get('/compose-simulations/:id/logs', validate({ params: idParam }), h(composeSimulationController.logs));
+router.get(
+  '/compose-simulations/:id/services/:name',
+  validate({ params: idParam.extend({ name: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,80}$/, 'Invalid service name') }) }),
+  h(composeSimulationController.service)
 );
 
 // --- Pipelines (admin mutations) ---

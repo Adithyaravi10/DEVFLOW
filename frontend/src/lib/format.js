@@ -93,6 +93,8 @@ const STATUS_MAP = {
   unhealthy: ['Unhealthy', 'danger'],
   unavailable: ['Unavailable', 'danger'],
   starting: ['Starting', 'warning'],
+  ready: ['Ready', 'neutral'],
+  validating: ['Validating', 'info'],
   none: ['No health data', 'neutral'],
   building: ['Building', 'info'],
   pushing: ['Pushing', 'info'],

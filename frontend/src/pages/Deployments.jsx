@@ -6,6 +6,8 @@ import { useLiveReload, useSocketEvent } from '../hooks/useSocket';
 import { get, post, put } from '../services/api';
 import { Badge, Button, Card, EmptyState, ErrorBanner, Field, IconTile, InfoNote, LoadingBlock, PageHead, StatusPill } from '../components/ui';
 import { DockerNotice } from '../components/DockerNotice';
+import ComposeSimulation, { SimulationBanner } from '../components/ComposeSimulation';
+import { useAuth } from '../auth/AuthContext';
 import { fmtDate, shortSha, timeAgo } from '../lib/format';
 
 function nonEmptyValues(map) {
@@ -13,6 +15,7 @@ function nonEmptyValues(map) {
 }
 
 export default function Deployments() {
+  const { hosted } = useAuth();
   const [searchParams] = useSearchParams();
   const preselectImage = searchParams.get('imageId');
   const { data, loading, error, reload } = useApi('/deployments?limit=100');
@@ -285,7 +288,13 @@ export default function Deployments() {
                 setFormOpen(false);
               }}
             >
-              {projectOpen ? 'Close project form' : 'Deploy Project'}
+              {hosted
+                ? projectOpen
+                  ? 'Close simulation'
+                  : 'Compose Simulation'
+                : projectOpen
+                  ? 'Close project form'
+                  : 'Deploy Project'}
             </Button>
             <Button
               variant="outline"
@@ -304,10 +313,17 @@ export default function Deployments() {
       />
 
       <DockerNotice docker={docker} action="Docker Compose deployment, restart, stop and redeploy actions" />
+      {hosted ? <SimulationBanner /> : null}
       {actionError ? <ErrorBanner message={actionError} className="mb-5" /> : null}
       {actionNote ? <div className="mb-5 rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700">{actionNote}</div> : null}
 
-      {projectOpen ? (
+      {hosted && projectOpen ? (
+        <div className="mb-5">
+          <ComposeSimulation repositories={repositories} open={projectOpen} onClose={() => setProjectOpen(false)} />
+        </div>
+      ) : null}
+
+      {!hosted && projectOpen ? (
         <Card className="mb-5">
           <p className="text-sm font-bold text-ink">Deploy Project with Docker Compose</p>
 

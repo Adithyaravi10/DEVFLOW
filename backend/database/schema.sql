@@ -213,8 +213,41 @@ CREATE TABLE IF NOT EXISTS notifications (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Hosted Docker Compose Simulation Mode runs. These rows never represent real containers.
+CREATE TABLE IF NOT EXISTS compose_simulations (
+  id SERIAL PRIMARY KEY,
+  repository_id INTEGER NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
+  mode TEXT NOT NULL DEFAULT 'simulation',
+  branch TEXT,
+  commit_sha TEXT,
+  compose_file TEXT,
+  status TEXT NOT NULL DEFAULT 'ready',
+  config JSONB NOT NULL DEFAULT '{}'::jsonb,
+  stages JSONB NOT NULL DEFAULT '[]'::jsonb,
+  services JSONB NOT NULL DEFAULT '[]'::jsonb,
+  validation JSONB NOT NULL DEFAULT '{}'::jsonb,
+  env_requirements JSONB NOT NULL DEFAULT '[]'::jsonb,
+  logs TEXT,
+  error_message TEXT,
+  started_at TIMESTAMPTZ,
+  finished_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS compose_simulation_logs (
+  id SERIAL PRIMARY KEY,
+  simulation_id INTEGER NOT NULL REFERENCES compose_simulations(id) ON DELETE CASCADE,
+  stage_key TEXT,
+  level TEXT NOT NULL DEFAULT 'info',
+  message TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 CREATE INDEX IF NOT EXISTS idx_pipeline_runs_repo ON pipeline_runs(repository_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_pipeline_stages_run ON pipeline_stages(pipeline_run_id, position);
 CREATE INDEX IF NOT EXISTS idx_deployments_repo ON deployments(repository_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_health_checks_deployment ON health_checks(deployment_id, checked_at DESC);
 CREATE INDEX IF NOT EXISTS idx_notifications_created ON notifications(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_compose_simulations_repo ON compose_simulations(repository_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_compose_simulation_logs_sim ON compose_simulation_logs(simulation_id, id);
