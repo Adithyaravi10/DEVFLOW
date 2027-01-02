@@ -567,6 +567,19 @@ async function syncArtifacts(repo, run, artifacts, { stages = [] } = {}) {
         if (rows[0]) {
           Object.assign(existing, rows[0]);
           emit('docker:image', rows[0]);
+          if (rows[0].push_status === 'pushed' || entryPushed) {
+            try {
+              const renderAutoDeploy = require('./renderAutoDeployService');
+              renderAutoDeploy.maybeAutoDeploy({
+                repositoryId: repo.id,
+                pipelineRunId: run.id,
+                dockerImageId: rows[0].id,
+                imageRef: rows[0].full_name,
+              }).catch(() => {});
+            } catch {
+              // ignore
+            }
+          }
         }
         continue;
       }
@@ -592,6 +605,19 @@ async function syncArtifacts(repo, run, artifacts, { stages = [] } = {}) {
       );
       existingRows.push(rows[0]);
       emit('docker:image', rows[0]);
+      if (rows[0].push_status === 'pushed' || entryPushed) {
+        try {
+          const renderAutoDeploy = require('./renderAutoDeployService');
+          renderAutoDeploy.maybeAutoDeploy({
+            repositoryId: repo.id,
+            pipelineRunId: run.id,
+            dockerImageId: rows[0].id,
+            imageRef: rows[0].full_name,
+          }).catch(() => {});
+        } catch {
+          // ignore
+        }
+      }
     }
   }
 }
@@ -849,6 +875,12 @@ async function syncActiveRuns() {
     lastRepositoryScanAt = now;
     await syncRecentRepositoryRuns();
   }
+  try {
+    const renderAutoDeploy = require('./renderAutoDeployService');
+    await renderAutoDeploy.refreshRenderDeployments({ limit: 10 });
+  } catch {
+    // ignore
+  }
 }
 
 /** Manual Sync Now for one pipeline run: force-refresh it and pull new runs/reruns of its repository. */
@@ -1024,6 +1056,12 @@ async function syncAllRepositories({ perPage = 20, importLimit = 20 } = {}) {
     }
   }
   if (repos.length > 0 && repoErrors.length === repos.length) throw repoErrors[0];
+  try {
+    const renderAutoDeploy = require('./renderAutoDeployService');
+    await renderAutoDeploy.refreshRenderDeployments({ limit: 10 });
+  } catch {
+    // ignore
+  }
   return totals;
 }
 

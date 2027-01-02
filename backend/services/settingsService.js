@@ -13,6 +13,8 @@ const SETTING_KEYS = {
   SONARQUBE_URL: 'sonarqube_url',
   SONARQUBE_TOKEN: 'sonarqube_token',
   RENDER_API_KEY: 'render_api_key',
+  RENDER_SERVICE_ID: 'render_service_id',
+  RENDER_AUTO_DEPLOY: 'render_auto_deploy',
   REMOTE_SERVER_NAME: 'remote_server_name',
   REMOTE_SERVER_HOST: 'remote_server_host',
   REMOTE_SERVER_PORT: 'remote_server_port',
@@ -176,6 +178,27 @@ async function removeRenderApiKey() {
   await setSetting(SETTING_KEYS.RENDER_API_KEY, null);
 }
 
+async function saveRenderServiceConfig({ serviceId, autoDeploy } = {}) {
+  if (serviceId !== undefined) {
+    await setSetting(SETTING_KEYS.RENDER_SERVICE_ID, serviceId ? String(serviceId).trim() : null);
+  }
+  if (autoDeploy !== undefined) {
+    await setSetting(SETTING_KEYS.RENDER_AUTO_DEPLOY, autoDeploy ? '1' : '0');
+  }
+}
+
+async function getRenderServiceConfig() {
+  const serviceId = (await getSetting(SETTING_KEYS.RENDER_SERVICE_ID)) || null;
+  const raw = await getSetting(SETTING_KEYS.RENDER_AUTO_DEPLOY);
+  const autoDeploy = raw === '1' || raw === 'true';
+  return { serviceId, autoDeploy };
+}
+
+async function removeRenderServiceConfig() {
+  await setSetting(SETTING_KEYS.RENDER_SERVICE_ID, null);
+  await setSetting(SETTING_KEYS.RENDER_AUTO_DEPLOY, null);
+}
+
 
 // --- Remote Deployment Server ---
 
@@ -243,6 +266,7 @@ async function getPublicSettings() {
   const uptimerobot = await getUptimeRobotKey();
   const sonarqube = await getSonarQubeConfig();
   const render = await getRenderApiKey();
+  const renderServiceConfig = await getRenderServiceConfig();
   const remoteServer = await getPublicRemoteServerConfig();
   return {
     github: {
@@ -279,6 +303,8 @@ async function getPublicSettings() {
       configured: Boolean(render.apiKey),
       source: render.source,
       keyMasked: maskSecret(render.apiKey),
+      serviceId: renderServiceConfig.serviceId || null,
+      autoDeploy: renderServiceConfig.autoDeploy,
     },
   };
 }
@@ -304,6 +330,9 @@ module.exports = {
   saveRenderApiKey,
   getRenderApiKey,
   removeRenderApiKey,
+  saveRenderServiceConfig,
+  getRenderServiceConfig,
+  removeRenderServiceConfig,
   saveRemoteServerConfig,
   getRemoteServerConfig,
   getPublicRemoteServerConfig,

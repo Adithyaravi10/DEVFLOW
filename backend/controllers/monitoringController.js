@@ -59,6 +59,12 @@ async function checkOne(req, res) {
 
 async function checkAll(req, res) {
   const count = await monitoringService.checkAllActiveDeployments();
+  try {
+    const renderAutoDeploy = require('../services/renderAutoDeployService');
+    await renderAutoDeploy.refreshRenderDeployments({ limit: 10 });
+  } catch {
+    // ignore
+  }
   res.json({ checked: count, overview: await monitoringService.getMonitoringOverview({}) });
 }
 

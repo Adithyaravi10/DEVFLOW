@@ -385,7 +385,13 @@ router.delete('/settings/remote-server', h(settingsController.removeRemoteServer
 // --- Render ---
 router.put(
   '/settings/render',
-  validate({ body: z.object({ apiKey: z.string().trim().min(8).max(400) }) }),
+  validate({
+    body: z.object({
+      apiKey: z.string().trim().min(8).max(400).optional(),
+      serviceId: z.string().trim().min(1).max(100).optional(),
+      autoDeploy: z.boolean().optional(),
+    }),
+  }),
   h(settingsController.updateRender)
 );
 router.delete('/settings/render', h(settingsController.removeRender));

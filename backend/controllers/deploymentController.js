@@ -6,6 +6,12 @@ const { notFound } = require('../utils/errors');
 
 async function list(req, res) {
   const { repositoryId, status, limit } = res.locals.query;
+  try {
+    const renderAutoDeploy = require('../services/renderAutoDeployService');
+    await renderAutoDeploy.refreshRenderDeployments({ limit: 10 });
+  } catch {
+    // ignore
+  }
   const deployments = await deploymentService.listDeployments({ repositoryId, status, limit });
   res.json({ deployments, docker: await projectDeployService.getRuntimeDockerStatus() });
 }

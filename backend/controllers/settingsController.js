@@ -134,15 +134,42 @@ async function removeSonarQube(_req, res) {
 // --- Render ---
 
 async function updateRender(req, res) {
-  const apiKey = String(req.body.apiKey || '').trim();
-  if (apiKey.length < 8) throw badRequest('Enter a valid Render API key');
-  const connection = await renderService.verifyConnection({ apiKey });
-  await settingsService.saveRenderApiKey(apiKey);
-  res.json({ settings: await settingsService.getPublicSettings(), connection });
+  const apiKey = req.body.apiKey ? String(req.body.apiKey).trim() : undefined;
+  const serviceId = req.body.serviceId !== undefined ? String(req.body.serviceId || '').trim() : undefined;
+  const autoDeploy = req.body.autoDeploy !== undefined ? Boolean(req.body.autoDeploy) : undefined;
+
+  if (apiKey !== undefined) {
+    if (apiKey.length < 8) throw badRequest('Enter a valid Render API key');
+    const connection = await renderService.verifyConnection({ apiKey });
+    await settingsService.saveRenderApiKey(apiKey);
+    if (serviceId !== undefined || autoDeploy !== undefined) {
+      if (serviceId) {
+        await renderService.getService(serviceId, { apiKey });
+      }
+      await settingsService.saveRenderServiceConfig({ serviceId, autoDeploy });
+    }
+    res.json({ settings: await settingsService.getPublicSettings(), connection });
+    return;
+  }
+
+  // Allow configuring the existing service and auto-deploy without resending the API key.
+  if (serviceId !== undefined || autoDeploy !== undefined) {
+    const { apiKey: existingKey } = await settingsService.getRenderApiKey();
+    if (serviceId) {
+      if (!existingKey) throw badRequest('Render is not configured. Add an API key on the Settings page.');
+      await renderService.getService(serviceId, { apiKey: existingKey });
+    }
+    await settingsService.saveRenderServiceConfig({ serviceId, autoDeploy });
+    res.json({ settings: await settingsService.getPublicSettings() });
+    return;
+  }
+
+  throw badRequest('Enter a Render API key or a service ID');
 }
 
 async function removeRender(_req, res) {
   await settingsService.removeRenderApiKey();
+  await settingsService.removeRenderServiceConfig();
   res.json({ settings: await settingsService.getPublicSettings() });
 }
 

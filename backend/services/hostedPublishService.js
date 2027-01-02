@@ -384,6 +384,18 @@ async function refreshPublishImage(imageRow, { minIntervalMs = PUBLISH_SYNC_MIN_
       title: 'Docker image published',
       message: `${updated.full_name} was built and pushed to Docker Hub by ${DOCKER_PUBLISH_WORKFLOW_NAME}.`,
     });
+    // Automatically deploy the published image to the configured Render service.
+    try {
+      const renderAutoDeploy = require('./renderAutoDeployService');
+      await renderAutoDeploy.maybeAutoDeploy({
+        repositoryId: updated.repository_id,
+        pipelineRunId: updated.pipeline_run_id,
+        dockerImageId: updated.id,
+        imageRef: updated.full_name,
+      });
+    } catch (err) {
+      // Auto-deploy failures must not break publish refresh.
+    }
   } else if (wasActive && publishStatus === 'failed') {
     await notifyPublish({
       repositoryId: updated.repository_id,

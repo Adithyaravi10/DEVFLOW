@@ -152,6 +152,10 @@ CREATE TABLE IF NOT EXISTS deployments (
   kind TEXT NOT NULL DEFAULT 'image',
   compose_config JSONB NOT NULL DEFAULT '{}'::jsonb,
   env_encrypted TEXT,
+  pipeline_run_id INTEGER REFERENCES pipeline_runs(id) ON DELETE SET NULL,
+  render_service_id TEXT,
+  render_deploy_id TEXT,
+  render_status TEXT,
   started_at TIMESTAMPTZ,
   finished_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -247,6 +251,8 @@ CREATE TABLE IF NOT EXISTS compose_simulation_logs (
 CREATE INDEX IF NOT EXISTS idx_pipeline_runs_repo ON pipeline_runs(repository_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_pipeline_stages_run ON pipeline_stages(pipeline_run_id, position);
 CREATE INDEX IF NOT EXISTS idx_deployments_repo ON deployments(repository_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_deployments_pipeline_run ON deployments(pipeline_run_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_deployments_render_pipeline ON deployments (repository_id, pipeline_run_id) WHERE kind = 'render' AND pipeline_run_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_health_checks_deployment ON health_checks(deployment_id, checked_at DESC);
 CREATE INDEX IF NOT EXISTS idx_notifications_created ON notifications(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_compose_simulations_repo ON compose_simulations(repository_id, created_at DESC);

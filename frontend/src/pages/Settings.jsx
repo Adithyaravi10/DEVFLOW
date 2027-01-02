@@ -1,4 +1,4 @@
-﻿import { useState } from 'react';
+﻿import { useEffect, useState } from 'react';
 import { CheckCircle2, CloudUpload, Cpu, ExternalLink, Github, Loader2, Save, ShieldCheck, Sparkles, Activity, Trash2, Rocket } from 'lucide-react';
 import { useApi } from '../hooks/useApi';
 import { get, post, put, remove } from '../services/api';
@@ -15,6 +15,8 @@ export default function Settings() {
   const [sqUrl, setSqUrl] = useState('');
   const [sqToken, setSqToken] = useState('');
   const [renderKey, setRenderKey] = useState('');
+  const [renderServiceId, setRenderServiceId] = useState('');
+  const [renderAutoDeploy, setRenderAutoDeploy] = useState(false);
   const [remoteName, setRemoteName] = useState('');
   const [remoteHost, setRemoteHost] = useState('');
   const [remotePort, setRemotePort] = useState('');
@@ -34,6 +36,13 @@ export default function Settings() {
   const sonarqube = settings?.sonarqube;
   const render = settings?.render;
   const remoteServer = settings?.remoteServer;
+
+  useEffect(() => {
+    if (render) {
+      setRenderServiceId(render.serviceId || '');
+      setRenderAutoDeploy(Boolean(render.autoDeploy));
+    }
+  }, [render?.serviceId, render?.autoDeploy]);
 
   const saveGithub = async (e) => {
     e.preventDefault();
@@ -267,6 +276,25 @@ export default function Settings() {
       setNote(`Render connection verified (${res.owners || 0} workspace(s) found).`);
     } catch (err) {
       setActionError(err?.response?.data?.error?.message || 'Could not verify Render API key.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const saveRenderDeployment = async (e) => {
+    e.preventDefault();
+    setBusy('render-config');
+    setActionError(null);
+    setNote(null);
+    try {
+      const res = await put('/settings/render', {
+        serviceId: renderServiceId.trim(),
+        autoDeploy: renderAutoDeploy,
+      });
+      setData((prev) => ({ ...prev, settings: res.settings }));
+      setNote('Render deployment settings saved. Automatic deployment uses the configured existing service.');
+    } catch (err) {
+      setActionError(err?.response?.data?.error?.message || 'Could not save Render deployment settings.');
     } finally {
       setBusy(null);
     }
@@ -707,6 +735,35 @@ export default function Settings() {
                 </Button>
               ) : null}
             </div>
+          </form>
+
+          <form onSubmit={saveRenderDeployment} className="mt-4 space-y-3">
+            <Field label="Render service ID" hint="Use an existing Render web service ID (srv-...). DevFlow deploys to this service; it is never recreated.">
+              <input className="input font-mono text-xs" value={renderServiceId} onChange={(e) => setRenderServiceId(e.target.value)} placeholder={render?.serviceId || 'srv-...'} autoComplete="off" spellCheck="false" />
+            </Field>
+            <div className="flex items-center gap-3 rounded-2xl bg-lav-50 p-4">
+              <input
+                id="render-auto-deploy"
+                type="checkbox"
+                className="h-4 w-4"
+                checked={renderAutoDeploy}
+                onChange={(e) => setRenderAutoDeploy(e.target.checked)}
+                disabled={busy !== null}
+              />
+              <label htmlFor="render-auto-deploy" className="text-sm font-bold text-ink">
+                Automatically deploy after a successful Docker image publish
+              </label>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" variant="dark" icon={busy === 'render-config' ? Loader2 : Save} disabled={busy !== null || !renderServiceId.trim()}>
+                {busy === 'render-config' ? 'Saving...' : 'Save deployment settings'}
+              </Button>
+            </div>
+            {render?.serviceId ? (
+              <p className="text-[11px] text-muted">
+                Saved service: <span className="font-mono">{render.serviceId}</span> Â· Auto deploy: {render.autoDeploy ? 'on' : 'off'}
+              </p>
+            ) : null}
           </form>
         </Card>
 
