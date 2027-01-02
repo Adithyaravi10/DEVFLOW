@@ -2,10 +2,25 @@ const fs = require('fs');
 const path = require('path');
 const { getPool, closePool } = require('./pool');
 
+// A fixed advisory lock key shared by every migration caller so concurrent
+// migrations (local or hosted) cannot run at the same time.
+const MIGRATION_LOCK_KEY = 424242;
+
 async function migrate() {
   const sql = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
   const pool = getPool();
-  await pool.query(sql);
+  const client = await pool.connect();
+  try {
+    await client.query('SELECT pg_advisory_lock($1)', [MIGRATION_LOCK_KEY]);
+    await client.query(sql);
+  } finally {
+    try {
+      await client.query('SELECT pg_advisory_unlock($1)', [MIGRATION_LOCK_KEY]);
+    } catch {
+      // Best effort: the lock is released when the session ends.
+    }
+    client.release();
+  }
 }
 
 if (require.main === module) {
@@ -22,4 +37,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { migrate };
+module.exports = { migrate, MIGRATION_LOCK_KEY };

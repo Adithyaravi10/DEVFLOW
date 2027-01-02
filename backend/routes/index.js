@@ -21,6 +21,7 @@ const groqController = require('../controllers/groqController');
 const authController = require('../controllers/authController');
 const composeSimulationController = require('../controllers/composeSimulationController');
 const renderController = require('../controllers/renderController');
+const migrationController = require('../controllers/migrationController');
 
 const router = express.Router();
 const h = asyncHandler;
@@ -82,6 +83,9 @@ router.get('/monitoring/overview', validate({ query: z.object({ repositoryId: op
 // --- Scheduled endpoints: admin session or CRON_SECRET header ---
 router.post('/pipelines/sync', allowAdminOrCron, h(pipelineController.syncAll));
 router.post('/monitoring/check', allowAdminOrCron, h(monitoringController.checkAll));
+
+// Temporary production migration endpoint (secret-protected, POST only).
+router.post('/migrate', h(migrationController.run));
 
 // Everything below requires an authenticated admin (local open mode keeps the old local behavior).
 router.use(requireAdmin);
