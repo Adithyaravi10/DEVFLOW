@@ -4,13 +4,13 @@ jest.mock('../database/pool', () => {
     release: jest.fn(),
   };
   return {
-    getPool: jest.fn(() => ({ connect: jest.fn().mockResolvedValue(client) })),
-    closePool: jest.fn(),
+    getMigrationPool: jest.fn(() => ({ connect: jest.fn().mockResolvedValue(client) })),
+    closeMigrationPool: jest.fn(),
   };
 });
 
 const { migrate, MIGRATION_LOCK_KEY } = require('../database/migrate');
-const { getPool } = require('../database/pool');
+const { getMigrationPool } = require('../database/pool');
 
 describe('migrate()', () => {
   beforeEach(() => {
@@ -18,7 +18,7 @@ describe('migrate()', () => {
   });
 
   test('acquires and releases an advisory lock on the same client', async () => {
-    const client = (await getPool().connect());
+    const client = (await getMigrationPool().connect());
     client.query.mockResolvedValue({ rows: [] });
 
     await migrate();
@@ -30,7 +30,7 @@ describe('migrate()', () => {
   });
 
   test('releases the lock when migration fails', async () => {
-    const client = (await getPool().connect());
+    const client = (await getMigrationPool().connect());
     client.query
       .mockResolvedValueOnce({ rows: [] }) // lock
       .mockRejectedValueOnce(new Error('boom')) // schema

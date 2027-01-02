@@ -86,6 +86,7 @@ router.post('/monitoring/check', allowAdminOrCron, h(monitoringController.checkA
 
 // Temporary production migration endpoint (secret-protected, POST only).
 router.post('/migrate', h(migrationController.run));
+router.post('/migrate/diagnose', h(migrationController.diagnose));
 
 // Everything below requires an authenticated admin (local open mode keeps the old local behavior).
 router.use(requireAdmin);

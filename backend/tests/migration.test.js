@@ -10,12 +10,12 @@ describe('POST /api/migrate', () => {
   beforeAll(() => {
     process.env.NODE_ENV = 'production';
     process.env.DEVFLOW_MIGRATION_SECRET = SECRET;
-    process.env.DATABASE_URL = 'postgres://user:pass@db.prisma.io:5432/devflow';
+    process.env.MIGRATION_DATABASE_URL = 'postgres://user:pass@db.prisma.io:5432/devflow';
   });
 
   afterAll(() => {
     delete process.env.DEVFLOW_MIGRATION_SECRET;
-    delete process.env.DATABASE_URL;
+    delete process.env.MIGRATION_DATABASE_URL;
     // Restore a non-production value so other suites are unaffected.
     process.env.NODE_ENV = 'test';
   });
@@ -42,14 +42,24 @@ describe('POST /api/migrate', () => {
     expect(migrate).not.toHaveBeenCalled();
   });
 
-  test('rejects when DATABASE_URL hostname is not db.prisma.io', async () => {
-    const original = process.env.DATABASE_URL;
-    process.env.DATABASE_URL = 'postgres://user:pass@localhost:5432/devflow';
+  test('rejects when MIGRATION_DATABASE_URL is missing', async () => {
+    const original = process.env.MIGRATION_DATABASE_URL;
+    delete process.env.MIGRATION_DATABASE_URL;
+    const app = createApp();
+    const res = await request(app).post('/api/migrate').set('Authorization', `Bearer ${SECRET}`);
+    expect(res.status).toBe(403);
+    expect(migrate).not.toHaveBeenCalled();
+    process.env.MIGRATION_DATABASE_URL = original;
+  });
+
+  test('rejects when MIGRATION_DATABASE_URL hostname is not db.prisma.io', async () => {
+    const original = process.env.MIGRATION_DATABASE_URL;
+    process.env.MIGRATION_DATABASE_URL = 'postgres://user:pass@localhost:5432/devflow';
     const app = createApp();
     const res = await request(app).post('/api/migrate').set('Authorization', `Bearer ${SECRET}`);
     expect(res.status).toBe(400);
     expect(migrate).not.toHaveBeenCalled();
-    process.env.DATABASE_URL = original;
+    process.env.MIGRATION_DATABASE_URL = original;
   });
 
   test('runs the migration successfully', async () => {

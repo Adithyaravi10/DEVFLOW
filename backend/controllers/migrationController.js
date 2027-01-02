@@ -3,6 +3,7 @@ const { migrate } = require('../database/migrate');
 const { AppError, badRequest, conflict } = require('../utils/errors');
 
 const PRODUCTION_HOSTNAME = 'db.prisma.io';
+const MIGRATION_DATABASE_URL_ENV = 'MIGRATION_DATABASE_URL';
 
 let migrationInProgress = false;
 
@@ -22,15 +23,25 @@ function extractToken(headerValue) {
   return trimmed;
 }
 
-function databaseHostname() {
-  const connectionString = process.env.DATABASE_URL;
+function migrationDatabaseUrl() {
+  return process.env[MIGRATION_DATABASE_URL_ENV];
+}
+
+function parseHostname(connectionString) {
   if (!connectionString) return null;
   try {
-    const url = new URL(connectionString);
-    return url.hostname;
+    return new URL(connectionString).hostname;
   } catch {
     return null;
   }
+}
+
+function databaseHostname() {
+  return parseHostname(migrationDatabaseUrl());
+}
+
+function normalDatabaseHostname() {
+  return parseHostname(process.env.DATABASE_URL);
 }
 
 async function run(req, res) {
@@ -41,6 +52,11 @@ async function run(req, res) {
   const expectedSecret = process.env.DEVFLOW_MIGRATION_SECRET;
   if (!expectedSecret) {
     throw new AppError(403, 'Migration is not configured.');
+  }
+
+  const migrationUrl = migrationDatabaseUrl();
+  if (!migrationUrl) {
+    throw new AppError(403, 'Migration database is not configured.');
   }
 
   const providedToken = extractToken(req.headers.authorization);
@@ -69,5 +85,37 @@ async function run(req, res) {
   res.json({ success: true, message: 'Migration completed.' });
 }
 
+// Temporary, production-only, authenticated diagnostic. Returns only hostnames.
+async function diagnose(req, res) {
+  if (process.env.NODE_ENV !== 'production') {
+    throw new AppError(403, 'Diagnostic is available only in production.');
+  }
+
+  const expectedSecret = process.env.DEVFLOW_MIGRATION_SECRET;
+  if (!expectedSecret) {
+    throw new AppError(403, 'Migration is not configured.');
+  }
+
+  const providedToken = extractToken(req.headers.authorization);
+  if (!providedToken || !safeEqual(providedToken, expectedSecret)) {
+    throw new AppError(401, 'Invalid or missing migration secret.');
+  }
+
+  res.json({
+    DATABASE_URL: {
+      exists: Boolean(process.env.DATABASE_URL),
+      hostname: normalDatabaseHostname(),
+    },
+    MIGRATION_DATABASE_URL: {
+      exists: Boolean(process.env.MIGRATION_DATABASE_URL),
+      hostname: databaseHostname(),
+    },
+  });
+}
+
 // Exported for tests.
-module.exports = { run, _resetLock: () => { migrationInProgress = false; } };
+module.exports = {
+  run,
+  diagnose,
+  _resetLock: () => { migrationInProgress = false; },
+};

@@ -20,3 +20,5 @@ coverage/
 
 /show-ui/
 .vercel
+
+.migration-secret.txt

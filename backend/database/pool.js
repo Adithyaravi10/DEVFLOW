@@ -7,10 +7,10 @@ function isNeon(url) {
   return /neon\.tech/i.test(String(url || ''));
 }
 
-function buildConfig() {
-  const connectionString = process.env.DATABASE_URL;
+function buildConfig(envVarName = 'DATABASE_URL') {
+  const connectionString = process.env[envVarName];
   if (!connectionString) {
-    throw new Error('DATABASE_URL is not set. Copy backend/.env.example to backend/.env.');
+    throw new Error(`${envVarName} is not set.`);
   }
   const hosted = isHosted();
   const max = Number(process.env.DATABASE_POOL_MAX) || (hosted ? 3 : 10);
@@ -27,9 +27,11 @@ function buildConfig() {
   return config;
 }
 
+let migrationPool;
+
 function getPool() {
   if (!pool) {
-    const config = buildConfig();
+    const config = buildConfig('DATABASE_URL');
     // Reuse the pool across warm serverless invocations.
     if (isHosted() && globalThis.__devflowPgPool) {
       pool = globalThis.__devflowPgPool;
@@ -56,4 +58,24 @@ async function closePool() {
   }
 }
 
-module.exports = { getPool, query, closePool };
+function getMigrationPool() {
+  if (!migrationPool) {
+    const config = buildConfig('MIGRATION_DATABASE_URL');
+    const max = Number(process.env.DATABASE_POOL_MAX) || 3;
+    config.max = max;
+    migrationPool = new Pool(config);
+    migrationPool.on('error', (err) => {
+      console.error('[db] migration pool idle client error:', err.message);
+    });
+  }
+  return migrationPool;
+}
+
+async function closeMigrationPool() {
+  if (migrationPool) {
+    await migrationPool.end();
+    migrationPool = null;
+  }
+}
+
+module.exports = { getPool, getMigrationPool, query, closePool, closeMigrationPool };
