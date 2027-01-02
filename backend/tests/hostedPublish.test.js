@@ -14,6 +14,7 @@ jest.mock('../services/settingsService', () => ({ getDockerhubCredentials: jest.
 jest.mock('../services/realtime', () => ({ emit: jest.fn() }));
 jest.mock('../services/pipelineService', () => ({ addNotification: jest.fn() }));
 
+const request = require('supertest');
 const { query } = require('../database/pool');
 const github = require('../services/githubService');
 const settingsService = require('../services/settingsService');
@@ -342,6 +343,103 @@ describe('hosted Docker image publishing', () => {
       context: '.',
     });
     expect(github.triggerWorkflowDispatch.mock.calls[0][0].inputs.context).toBe('.');
+  });
+
+  test('workflow template never turns a missing context into "." and derives it from the Dockerfile folder', () => {
+    expect(DOCKER_PUBLISH_WORKFLOW).not.toContain("default: '.'");
+    expect(DOCKER_PUBLISH_WORKFLOW).not.toContain('INPUT_CONTEXT:-.');
+    expect(DOCKER_PUBLISH_WORKFLOW).toContain('CONTEXT=$(dirname "${DOCKERFILE}")');
+    const contextBlock = DOCKER_PUBLISH_WORKFLOW.split('context:')[1] || '';
+    expect(contextBlock).toContain("default: ''");
+  });
+
+  test('updates an outdated DevFlow-managed workflow file so the current template is used', async () => {
+    const stale = '# devflow-docker-publish\nname: DevFlow Docker Publish\n# old template\n';
+    github.getFileContent.mockImplementation(async (_owner, _repo, filePath) => {
+      if (filePath === DOCKER_PUBLISH_WORKFLOW_PATH) return { content: stale, sha: 'old-sha' };
+      if (filePath === 'Dockerfile') return { content: 'FROM node:20-alpine' };
+      return null;
+    });
+
+    const result = await hostedPublish.dispatchHostedPublish({ repositoryId: 5, tag: 'v1' });
+
+    expect(result.ok).toBe(true);
+    expect(github.createOrUpdateFileContents).toHaveBeenCalledWith(
+      expect.objectContaining({
+        path: DOCKER_PUBLISH_WORKFLOW_PATH,
+        content: DOCKER_PUBLISH_WORKFLOW,
+        sha: 'old-sha',
+      })
+    );
+  });
+
+  test('HTTP publish request with no context derives the Dockerfile folder through to workflow_dispatch inputs', async () => {
+    const { createApp } = require('../app');
+    const { createSessionToken } = require('../middleware/auth');
+    const saved = {
+      DEVFLOW_HOSTED: process.env.DEVFLOW_HOSTED,
+      ADMIN_PASSWORD_HASH: process.env.ADMIN_PASSWORD_HASH,
+      SESSION_SECRET: process.env.SESSION_SECRET,
+      FRONTEND_ORIGIN: process.env.FRONTEND_ORIGIN,
+    };
+    process.env.DEVFLOW_HOSTED = '1';
+    process.env.ADMIN_PASSWORD_HASH = 'test-hash';
+    process.env.SESSION_SECRET = 'test-session-secret-1234567890';
+    process.env.FRONTEND_ORIGIN = 'https://devflow.test';
+    repo.analysis = { dockerfilePath: 'ai-service/Dockerfile' };
+    github.getFileContent.mockImplementation(async (_owner, _repo, filePath) => {
+      if (filePath === DOCKER_PUBLISH_WORKFLOW_PATH) return { content: DOCKER_PUBLISH_WORKFLOW };
+      if (filePath === 'ai-service/Dockerfile') return { content: 'FROM python:3.12-slim' };
+      if (filePath === 'Dockerfile') return { content: 'FROM node:20-alpine' };
+      return null;
+    });
+    try {
+      const app = createApp();
+      const cookie = `devflow_admin=${encodeURIComponent(createSessionToken())}`;
+      const postPublish = (body) =>
+        request(app)
+          .post('/api/images/publish')
+          .set('Cookie', cookie)
+          .set('Origin', 'https://devflow.test')
+          .send(body);
+
+      // Context is not selected: it must arrive as missing and become ai-service.
+      const derived = await postPublish({ repositoryId: 5, tag: 'v1', dockerfile: 'ai-service/Dockerfile' });
+      expect(derived.status).toBe(202);
+      expect(github.triggerWorkflowDispatch.mock.calls[0][0].inputs).toEqual({
+        image_name: 'adithya/rentx-ai',
+        tag: 'v1',
+        dockerfile: 'ai-service/Dockerfile',
+        context: 'ai-service',
+      });
+
+      // Empty string context must also derive from the Dockerfile folder.
+      const empty = await postPublish({ repositoryId: 5, tag: 'v1', dockerfile: 'ai-service/Dockerfile', context: '   ' });
+      expect(empty.status).toBe(202);
+      expect(github.triggerWorkflowDispatch.mock.calls[1][0].inputs.context).toBe('ai-service');
+
+      // Explicit "." stays ".".
+      const root = await postPublish({ repositoryId: 5, tag: 'v1', dockerfile: 'ai-service/Dockerfile', context: '.' });
+      expect(root.status).toBe(202);
+      expect(github.triggerWorkflowDispatch.mock.calls[2][0].inputs.context).toBe('.');
+
+      // Explicit custom context stays unchanged.
+      const custom = await postPublish({ repositoryId: 5, tag: 'v1', dockerfile: 'ai-service/Dockerfile', context: 'custom-context' });
+      expect(custom.status).toBe(202);
+      expect(github.triggerWorkflowDispatch.mock.calls[3][0].inputs.context).toBe('custom-context');
+
+      // Dockerfile omitted: backend uses the analyzed Dockerfile and derives its folder.
+      const analyzed = await postPublish({ repositoryId: 5, tag: 'v1' });
+      expect(analyzed.status).toBe(202);
+      expect(github.triggerWorkflowDispatch.mock.calls[4][0].inputs.dockerfile).toBe('ai-service/Dockerfile');
+      expect(github.triggerWorkflowDispatch.mock.calls[4][0].inputs.context).toBe('ai-service');
+    } finally {
+      repo.analysis = { dockerfilePath: 'Dockerfile' };
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
   });
 
   test('auto-installs the workflow when it is missing on the default branch', async () => {

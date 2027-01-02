@@ -177,7 +177,11 @@ router.post(
       branch: z.string().trim().min(1).max(200).optional(),
       tag: z.string().trim().min(1).max(64).optional(),
       dockerfile: z.string().trim().min(1).max(200).optional(),
-      context: z.string().trim().min(1).max(200).optional(),
+      // Empty context stays missing so the service derives it from the Dockerfile folder.
+      context: z.preprocess(
+        (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+        z.string().trim().min(1).max(200).optional()
+      ),
     }),
   }),
   h(imageController.publish)

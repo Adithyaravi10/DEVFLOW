@@ -330,7 +330,7 @@ async function listRepoSecretNames({ owner, repo }) {
 }
 
 /** Create or update a file in a repository. Returns the commit SHA. */
-async function createOrUpdateFileContents({ owner, repo, path, content, message, branch }) {
+async function createOrUpdateFileContents({ owner, repo, path, content, message, branch, sha }) {
   const octokit = await createClient();
   try {
     const { data } = await octokit.rest.repos.createOrUpdateFileContents({
@@ -340,6 +340,7 @@ async function createOrUpdateFileContents({ owner, repo, path, content, message,
       message: message || `Add ${path}`,
       content: Buffer.from(String(content || ''), 'utf8').toString('base64'),
       ...(branch ? { branch } : {}),
+      ...(sha ? { sha } : {}),
     });
     return data && data.commit ? data.commit.sha : null;
   } catch (err) {
