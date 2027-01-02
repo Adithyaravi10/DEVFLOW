@@ -254,6 +254,96 @@ describe('hosted Docker image publishing', () => {
     expect(dockerImageBaseName(null, 'RENTX-AI')).toBe('devflow/rentx-ai');
   });
 
+  test('derives the build context from the Dockerfile parent directory', () => {
+    expect(hostedPublish.deriveDockerBuildContext('Dockerfile')).toBe('.');
+    expect(hostedPublish.deriveDockerBuildContext('./Dockerfile')).toBe('.');
+    expect(hostedPublish.deriveDockerBuildContext('ai-service/Dockerfile')).toBe('ai-service');
+    expect(hostedPublish.deriveDockerBuildContext('backend/Dockerfile')).toBe('backend');
+    expect(hostedPublish.deriveDockerBuildContext('frontend/Dockerfile')).toBe('frontend');
+    expect(hostedPublish.deriveDockerBuildContext('apps/ai-service/Dockerfile')).toBe('apps/ai-service');
+    expect(hostedPublish.deriveDockerBuildContext('ai-service\\Dockerfile')).toBe('ai-service');
+  });
+
+  test('uses the Dockerfile parent directory as context for a nested Dockerfile', async () => {
+    github.getFileContent.mockImplementation(async (_owner, _repo, filePath) => {
+      if (filePath === DOCKER_PUBLISH_WORKFLOW_PATH) return { content: DOCKER_PUBLISH_WORKFLOW };
+      if (filePath === 'ai-service/Dockerfile') return { content: 'FROM python:3.12-slim' };
+      return null;
+    });
+
+    await hostedPublish.dispatchHostedPublish({ repositoryId: 5, tag: 'v1', dockerfile: 'ai-service/Dockerfile' });
+
+    const inputs = github.triggerWorkflowDispatch.mock.calls[0][0].inputs;
+    expect(inputs.dockerfile).toBe('ai-service/Dockerfile');
+    expect(inputs.context).toBe('ai-service');
+  });
+
+  test('derives context from the analyzed repository Dockerfile when dockerfile is omitted', async () => {
+    repo.analysis = { dockerfilePath: 'backend/Dockerfile' };
+    github.getFileContent.mockImplementation(async (_owner, _repo, filePath) => {
+      if (filePath === DOCKER_PUBLISH_WORKFLOW_PATH) return { content: DOCKER_PUBLISH_WORKFLOW };
+      if (filePath === 'backend/Dockerfile') return { content: 'FROM node:20-alpine' };
+      return null;
+    });
+
+    await hostedPublish.dispatchHostedPublish({ repositoryId: 5, tag: 'v1' });
+
+    const inputs = github.triggerWorkflowDispatch.mock.calls[0][0].inputs;
+    expect(inputs.dockerfile).toBe('backend/Dockerfile');
+    expect(inputs.context).toBe('backend');
+    repo.analysis = { dockerfilePath: 'Dockerfile' };
+  });
+
+  test('publish controller passes an omitted context as missing and keeps explicit contexts', async () => {
+    const imageController = require('../controllers/imageController');
+    const dispatchSpy = jest
+      .spyOn(hostedPublish, 'dispatchHostedPublish')
+      .mockResolvedValue({ image: { id: 1 } });
+    const prevHosted = process.env.DEVFLOW_HOSTED;
+    process.env.DEVFLOW_HOSTED = '1';
+    const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
+    const body = { repositoryId: 5, tag: 'v1', dockerfile: 'ai-service/Dockerfile' };
+    try {
+      await imageController.publish({ body }, res);
+      expect(dispatchSpy.mock.calls[0][0].context).toBeUndefined();
+
+      await imageController.publish({ body: { ...body, context: '.' } }, res);
+      expect(dispatchSpy.mock.calls[1][0].context).toBe('.');
+
+      await imageController.publish({ body: { ...body, context: 'custom-context' } }, res);
+      expect(dispatchSpy.mock.calls[2][0].context).toBe('custom-context');
+    } finally {
+      dispatchSpy.mockRestore();
+      if (prevHosted === undefined) delete process.env.DEVFLOW_HOSTED;
+      else process.env.DEVFLOW_HOSTED = prevHosted;
+    }
+  });
+
+  test('keeps an explicitly supplied build context', async () => {
+    github.getFileContent.mockImplementation(async (_owner, _repo, filePath) => {
+      if (filePath === DOCKER_PUBLISH_WORKFLOW_PATH) return { content: DOCKER_PUBLISH_WORKFLOW };
+      if (filePath === 'ai-service/Dockerfile') return { content: 'FROM python:3.12-slim' };
+      return null;
+    });
+
+    await hostedPublish.dispatchHostedPublish({
+      repositoryId: 5,
+      tag: 'v1',
+      dockerfile: 'ai-service/Dockerfile',
+      context: 'custom-context',
+    });
+    expect(github.triggerWorkflowDispatch.mock.calls[0][0].inputs.context).toBe('custom-context');
+
+    github.triggerWorkflowDispatch.mockClear();
+    await hostedPublish.dispatchHostedPublish({
+      repositoryId: 5,
+      tag: 'v1',
+      dockerfile: 'ai-service/Dockerfile',
+      context: '.',
+    });
+    expect(github.triggerWorkflowDispatch.mock.calls[0][0].inputs.context).toBe('.');
+  });
+
   test('auto-installs the workflow when it is missing on the default branch', async () => {
     github.getFileContent.mockImplementation(async (_owner, _repo, filePath) => {
       if (filePath === DOCKER_PUBLISH_WORKFLOW_PATH) return null;

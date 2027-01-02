@@ -40,6 +40,18 @@ function safeTag(value) {
   return clean || 'latest';
 }
 
+/** Derive the Docker build context from the Dockerfile parent directory. */
+function deriveDockerBuildContext(dockerfilePath) {
+  const normalized = String(dockerfilePath || 'Dockerfile')
+    .replace(/\\/g, '/')
+    .replace(/^\.?\/+/, '')
+    .replace(/\/+$/, '');
+  const slash = normalized.lastIndexOf('/');
+  if (slash <= 0) return '.';
+  const dir = normalized.slice(0, slash).replace(/^\.?\/+/, '').replace(/\/+$/, '');
+  return dir || '.';
+}
+
 /** Map a GitHub Actions workflow run to a publish status: pending, running, success or failed. */
 function mapPublishStatus(ghRun = {}) {
   const status = String((ghRun && ghRun.status) || '').toLowerCase();
@@ -136,7 +148,9 @@ async function dispatchHostedPublish({ repositoryId, branch, tag, dockerfile, co
   const username = normalizeDockerHubUsername(hub.username);
 
   const dockerfilePath = String(dockerfile || (repo.analysis && repo.analysis.dockerfilePath) || 'Dockerfile').trim() || 'Dockerfile';
-  const contextPath = String(context || '.').trim() || '.';
+  // Preserve an explicit context (including "."). Only derive one when it is omitted.
+  const suppliedContext = context === undefined || context === null ? '' : String(context).trim();
+  const contextPath = suppliedContext || deriveDockerBuildContext(dockerfilePath);
   const dockerfileFile = await github.getFileContent(repo.owner, repo.name, dockerfilePath, ref);
   if (!dockerfileFile) {
     throw badRequest(`No Dockerfile found at "${dockerfilePath}" on branch "${ref}". Add a Dockerfile before publishing.`);
@@ -451,6 +465,7 @@ module.exports = {
   mapPublishStatus,
   parsePublishInfo,
   pickClosestDispatchRun,
+  deriveDockerBuildContext,
   checkDockerHubSecrets,
   ensurePublishWorkflow,
   dispatchHostedPublish,

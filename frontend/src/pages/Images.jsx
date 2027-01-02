@@ -18,7 +18,8 @@ export default function Images() {
   const [branch, setBranch] = useState('');
   const [tag, setTag] = useState(hosted ? 'latest' : 'local');
   const [dockerfile, setDockerfile] = useState('');
-  const [context, setContext] = useState('.');
+  // Empty means no context was selected. The backend then uses the Dockerfile folder.
+  const [context, setContext] = useState('');
   const [busy, setBusy] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [actionNote, setActionNote] = useState(null);
@@ -163,8 +164,8 @@ export default function Images() {
             <Field label="Dockerfile path" hint="Optional">
               <input className="input" value={dockerfile} onChange={(e) => setDockerfile(e.target.value)} placeholder="Dockerfile" />
             </Field>
-            <Field label="Build context" hint="Optional">
-              <input className="input" value={context} onChange={(e) => setContext(e.target.value)} placeholder="." />
+            <Field label="Build context" hint="Optional, defaults to the Dockerfile folder">
+              <input className="input" value={context} onChange={(e) => setContext(e.target.value)} placeholder="Dockerfile folder" />
             </Field>
             <div className="sm:col-span-2 xl:col-span-4">
               <Button type="submit" variant="primary" icon={busy === 'publish' ? Loader2 : CloudUpload} disabled={busy !== null || !repositoryId}>
